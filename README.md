@@ -3,7 +3,7 @@
 **ZodSelect** is a strongly typed selection utility library built on top of [Zod](https://github.com/colinhacks/zod) (v4). It allows developers to create dynamic select statements with precise TypeScript inference — perfect for shaping responses in database queries, or APIs. `ZodSelect` ensures that both your types and runtime logic stay in sync — with no external dependencies.
 
 - ✅ Built on Zod v4
-- ✅ No external dependencies (except `zod`)
+- ✅ No external dependencies (`zod` is a peer dependency)
 - ✅ Fully type-safe field selections
 - ✅ Supports merging multiple Zod Selects
 - ✅ Generate Zod schemas from Zod Selects
@@ -18,6 +18,8 @@ pnpm add zod zodselect
 # or
 npm install zod zodselect
 ```
+
+`zod` (`^4.6.7`) is a peer dependency: zodselect uses your app's copy, so `instanceof` checks on schemas hold across both.
 
 ---
 

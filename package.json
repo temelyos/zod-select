@@ -1,6 +1,6 @@
 {
 	"name": "zodselect",
-	"version": "1.6.0",
+	"version": "1.7.0",
 	"description": "Type-safe selection utility built on top of Zod. Allows for strongly typed field selection, schema merging, and runtime refinement for frontend or backend use.",
 	"author": "SecureDataSystems",
 	"license": "MIT",
@@ -41,9 +41,10 @@
 		"oxlint": "^1.88.0",
 		"oxlint-tsgolint": "^7.0.2004",
 		"tsx": "^4.23.1",
-		"typescript": "^7.0.2"
+		"typescript": "^7.0.2",
+		"zod": "^4.6.7"
 	},
-	"dependencies": {
+	"peerDependencies": {
 		"zod": "^4.6.7"
 	}
 }
