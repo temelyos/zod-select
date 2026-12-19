@@ -1,3 +1,5 @@
+import { isOperatorsOnly } from './utilities.js';
+
 /** The keys `T` declares, its index signature left out. */
 type DeclaredKeys<T> = keyof { [K in keyof T as string extends K ? never : number extends K ? never : symbol extends K ? never : K]: 0 };
 
@@ -181,13 +183,15 @@ export function readonlyExcept<T extends object, const TSelect extends SelectOf<
 
 /**
  * The select `select` gives `key`: of its own keys only, so a key named as an `Object.prototype` member selects nothing,
- * and none of a list's operators, its `$` keys.
+ * and none of a list's operators, its `$` keys: a list given operators alone is selected whole.
  */
 function selectAt(select: PlainSelect | undefined, key: string): PlainSelect | undefined {
 	if (select === true) return true;
 	if (typeof select !== 'object' || !Object.hasOwn(select, key) || key.startsWith('$')) return undefined;
 
 	const value = select[key];
+
+	if (isOperatorsOnly(value)) return true;
 
 	return value === true || typeof value === 'object' ? value : undefined;
 }

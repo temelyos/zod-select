@@ -1,7 +1,7 @@
 import { core, z, ZodAny, ZodArray, ZodBoolean, ZodDate, ZodLiteral, ZodNever, ZodNullable, ZodNumber, ZodObject, ZodOptional, ZodRawShape, ZodString, ZodTuple, ZodType, ZodUnion, ZodUnknown } from 'zod';
 
 import { IsAny, IsJsonType, Mutable } from './types.js';
-import { getInnerType, isZodArray, isZodCatch, isZodDefault, isZodLazy, isZodNonOptional, isZodNullable, isZodObject, isZodOptional, isZodPipe, isZodPrefault, isZodReadonly, isZodTransform, isZodType, isZodUnion } from './utilities.js';
+import { getInnerType, isOperatorsOnly, isZodArray, isZodCatch, isZodDefault, isZodLazy, isZodNonOptional, isZodNullable, isZodObject, isZodOptional, isZodPipe, isZodPrefault, isZodReadonly, isZodTransform, isZodType, isZodUnion } from './utilities.js';
 
 type ApplyOptionalNullable<T, U extends ZodType> =
 	IsAny<
@@ -69,6 +69,10 @@ type InternalZodify<T, TDepth extends number = 0> =
 		>;
 
 type IsList<T> = [Extract<T, readonly unknown[]>] extends [never] ? false : true;
+
+/** Whether a list's select gives its operators alone, and no field: it reads the items whole. */
+type IsOperatorsOnly<TShape> = [keyof TShape] extends [never] ? false
+	: [Exclude<keyof TShape, keyof ListOperators<unknown>>] extends [never] ? true : false;
 
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
 type IsTuple<T, TTrue = true, TFalse = false> = T extends [infer TFirst, infer TSecond, ...infer TRest] ? TTrue : TFalse;
@@ -162,9 +166,9 @@ export type RefinedTypeSchema<T extends object, TShape, TDepth extends number = 
 						: TShape[K] extends object
 						// Handle array of nested objects
 							? Exclude<T[K], null | undefined> extends ReadonlyArray<infer U>
-								? [ItemObjects<U>] extends [never]
-									? Zodify<T[K]>
-									: ApplyOptionalNullable<T[K], z.ZodArray<RefinedVariants<ItemObjects<U>, TShape[K], NextDepth<TDepth>>>>
+								? [ItemObjects<U>] extends [never] ? Zodify<T[K]>
+									: IsOperatorsOnly<TShape[K]> extends true ? Zodify<T[K]>
+										: ApplyOptionalNullable<T[K], z.ZodArray<RefinedVariants<ItemObjects<U>, TShape[K], NextDepth<TDepth>>>>
 
 								// A nested select reads the object variants, of a union with a plain one too
 								: [Extract<Exclude<T[K], null | undefined>, object>] extends [never]
@@ -354,7 +358,7 @@ export function refineSchema<
 
 // Helper function to refine a single schema field
 function refineSchemaField<T extends ZodType, TShape>(fieldSchema: T, fieldShape: TShape): ZodType {
-	if (fieldShape === true) {
+	if ((fieldShape === true) || isOperatorsOnly(fieldShape)) {
 		return fieldSchema; // Keep original type
 	} else if (typeof fieldShape === 'function') {
 		return fieldShape(fieldSchema); // Apply refinement function

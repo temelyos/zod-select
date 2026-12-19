@@ -358,6 +358,17 @@ describe('.stripSelect()', () => {
 
 		assert.deepStrictEqual(value, user);
 	});
+
+	it('reads a list\'s operators alone as its items whole', () => {
+		const value = stripSelect({
+			added: { orders: { total: true } },
+			schema: userSchema,
+			select: { name: true, orders: { $filter: { total: { $in: [25] } } } },
+			value: user
+		});
+
+		assert.deepStrictEqual(value, user);
+	});
 });
 
 describe('stripSelect() with list operators', () => {

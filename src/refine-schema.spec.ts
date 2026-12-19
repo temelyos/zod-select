@@ -662,6 +662,15 @@ describe('list operators in a select', () => {
 		assert.ok(isTyped);
 	});
 
+	it('reads the items of an object list whole when the operators come alone', () => {
+		const refined = refineSchema(order, { lines: { $filter: { name: 'a' }, $slice: 1 } });
+		const lines = [{ name: 'a', price: 1, sku: 's' }];
+		const isTyped: IsEqual<z.output<typeof refined>, { lines?: undefined | { name: string, price: number, sku: string }[] }> = true;
+
+		deepStrictEqual(refined.parse({ lines, note: 'n', owner: { name: 'o' }, tags: [] }), { lines });
+		assert.ok(isTyped);
+	});
+
 	it('takes the operators alone on a list of dates, as values', () => {
 		const refined = refineSchema(z.object({ dates: z.array(z.date()) }), { dates: { $slice: 1, $sort: -1 } });
 		const isTyped: IsEqual<z.output<typeof refined>, { dates: Date[] }> = true;

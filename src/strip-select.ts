@@ -2,7 +2,7 @@ import { ZodIntersection, ZodType, ZodUnion } from 'zod';
 
 import { mergeSelectValue, SelectObject, SelectValue } from './select-object.js';
 import { InferMergedType, MultiSelect, ZodSelect } from './select.js';
-import { isZodArray, isZodLazy, isZodObject, isZodType, isZodUnion, unwrapWrapper } from './utilities.js';
+import { isOperatorsOnly, isZodArray, isZodLazy, isZodObject, isZodType, isZodUnion, unwrapWrapper } from './utilities.js';
 
 /** A schema select as plain data, and whether reading it was cut short: at a schema holding itself, or at the limit of the path. */
 interface SchemaSelect {
@@ -74,9 +74,12 @@ function declaredSelect(schema: ZodType, path: Set<ZodType>): SchemaSelect {
 	return whole;
 }
 
-/** What an object select holds for one field: whole for `true` or a function refining it, a type as its schema select, else its picks. */
+/**
+ * What an object select holds for one field: whole for `true`, a function refining it or a list's operators alone, a
+ * type as its schema select, else its picks.
+ */
 function fieldSelect(value: unknown): SelectValue | undefined {
-	if ((value === true) || (typeof value === 'function')) {
+	if ((value === true) || (typeof value === 'function') || isOperatorsOnly(value)) {
 		return true;
 	}
 
