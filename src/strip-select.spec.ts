@@ -425,10 +425,11 @@ describe('.stripSelect()', () => {
 		assert.throws(() => stripSelect({ added: { items: { sub: true } }, schema, select: [{ items: { $slice: 1 } }, { items: { name: true } }], value }), /operators/);
 	});
 
-	it('should refuse a list\'s operators in the select added', () => {
+	it('should refuse a list\'s operators in the select added, beside fields selected false too', () => {
 		const added = { orders: { $sort: { total: 1 }, total: true } } as const;
 
 		assert.throws(() => stripSelect({ added, schema: userSchema, select: { name: true }, value: user }), /operators/);
+		assert.throws(() => stripSelect({ added: { orders: { $slice: 1, total: false } }, schema: userSchema, select: { name: true }, value: user }), /operators/);
 	});
 
 	it('should refuse a list\'s operators at a value present and not a list, naming its path', () => {

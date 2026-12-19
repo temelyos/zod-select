@@ -412,7 +412,16 @@ describe('readonlyExcept()', () => {
 		const view = readonlyExcept(frozen, { notes: true });
 
 		assert.equal(view.address, frozen.address);
+		assert.equal(Object.getOwnPropertyDescriptor(view, 'address')!.value, frozen.address);
 		assert.equal(view.notes, 'Frozen');
+	});
+
+	it('should refuse a write through the descriptor of a sealed value\'s property', () => {
+		const value = { sealed: Object.seal({ address: { ...stored.address } }) };
+		const view = readonlyExcept(value, {});
+
+		assert.throws(() => Reflect.set(Object.getOwnPropertyDescriptor(view.sealed, 'address')!.value as Address, 'city', 'Paris'), refused('sealed.address.city'));
+		assert.equal(value.sealed.address.city, stored.address.city);
 	});
 
 	it('should write through a select of the whole value, keeping views out of it', () => {

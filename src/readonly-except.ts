@@ -13,7 +13,10 @@ type DeepReadonlyOf<T> =
 			: T extends ReadonlySet<infer V> ? ReadonlySet<DeepReadonly<V>>
 				: { readonly [K in keyof T]: DeepReadonly<T[K]> };
 
-/** The keys of `T`'s index signature that `TSelect` names, a list's operators not among them, none for a `T` without one. */
+/**
+ * The keys of `T`'s index signature that `TSelect` names, a list's operators not among them, none for a `T`
+ * without one.
+ */
 type IndexSelected<T, TSelect> = string extends keyof T
 	? { -readonly [K in Exclude<WholeKeys<TSelect>, DeclaredKeys<T> | OperatorKey>]: T[string & keyof T] }
 	& {
@@ -173,16 +176,19 @@ function objectHandler(select: PlainSelect | undefined, path: string, isArray: b
 		throw new ReadonlyPathError(pathOf(path, String(key)));
 	};
 	const read = (target: object, key: string | symbol, value: unknown): unknown => {
+		if (typeof key === 'symbol') return value;
+
+		const keySelect = selectOf(key);
+		const keyPath = pathOf(path, key);
+
+		if (!isArray && typeof keySelect === 'object') assertListOperatorsOnList(value, keySelect, keyPath);
+
 		const descriptor = Reflect.getOwnPropertyDescriptor(target, key);
 
-		if (!isArray && isKeyed(select) && typeof key === 'string' && Object.hasOwn(select, key)) {
-			assertListOperatorsOnList(value, select[key], pathOf(path, key));
-		}
-
 		// A frozen property must read as itself: anything else breaks the proxy's invariants.
-		if (typeof key === 'symbol' || typeof value === 'function' || (descriptor && !descriptor.configurable && descriptor.writable === false)) return value;
+		if (typeof value === 'function' || (descriptor && !descriptor.configurable && descriptor.writable === false)) return value;
 
-		return viewOf(value, selectOf(key), pathOf(path, key));
+		return viewOf(value, keySelect, keyPath);
 	};
 
 	return {
@@ -192,7 +198,9 @@ function objectHandler(select: PlainSelect | undefined, path: string, isArray: b
 		getOwnPropertyDescriptor: (target, key) => {
 			const descriptor = Reflect.getOwnPropertyDescriptor(target, key);
 
-			return descriptor && 'value' in descriptor && descriptor.configurable ? { ...descriptor, value: read(target, key, descriptor.value) } : descriptor;
+			return descriptor && 'value' in descriptor && (descriptor.configurable || descriptor.writable)
+				? { ...descriptor, value: read(target, key, descriptor.value) }
+				: descriptor;
 		},
 		preventExtensions: () => refuse(''),
 		set: (target, key, value) => (isWritable(key) ? Reflect.set(target, key, unwrap(value)) : refuse(key)),
@@ -210,7 +218,7 @@ function pathOf(path: string, key: string): string {
  * not selected whole, changing a prototype or freezing, or calling a `Date`'s setter. Reads go through as views, so a
  * view written into a key is written as the value it views. A class instance other than a `Date`, such as a `Map` or a
  * `Buffer`, is handed out as it is, and so is a property frozen in `value`. A list's operators given to a value there
- * and not a list are refused as that value is read.
+ * and not a list are refused as that value is read, `value` itself at the call.
  */
 export function readonlyExcept<T extends object, const TSelect extends SelectOf<T>>(value: T, select: TSelect): ReadonlyExcept<T, TSelect> {
 	assertListOperatorsOnList(value, select, '');
@@ -225,7 +233,7 @@ export function readonlyExcept<T extends object, const TSelect extends SelectOf<
  */
 function selectAt(select: PlainSelect | undefined, key: string): PlainSelect | undefined {
 	if (select === true) return true;
-	if (typeof select !== 'object' || isListOperator(key) || !Object.hasOwn(select, key)) return undefined;
+	if (typeof select !== 'object' || !Object.hasOwn(select, key) || isListOperator(key)) return undefined;
 
 	const value = select[key];
 

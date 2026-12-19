@@ -3,7 +3,7 @@ import { ZodArray, ZodCatch, ZodDefault, ZodLazy, ZodNonOptional, ZodNullable, Z
 /** Throws where `select` gives a list's operators to `value`, there and not a list, naming its dotted `path`. */
 export function assertListOperatorsOnList(value: unknown, select: unknown, path: string): void {
 	if ((value !== null) && (value !== undefined) && !Array.isArray(value) && isKeyed(select)
-		&& LIST_OPERATORS.some(key => Object.hasOwn(select, key))) {
+		&& (Object.hasOwn(select, '$filter') || Object.hasOwn(select, '$slice') || Object.hasOwn(select, '$sort'))) {
 		throw new Error(`A list's operators are given to '${path}', which holds no list.`);
 	}
 }
