@@ -394,11 +394,13 @@ describe('.stripSelect()', () => {
 		assert.throws(() => stripSelect({ added, schema: userSchema, select: { name: true }, value: user }), /operators/);
 	});
 
-	it('reads a $sort key of an object, not a list, as its field', () => {
-		const schema = z.object({ o: z.object({ $sort: z.number(), secret: z.string() }) });
-		const value = stripSelect({ added: { o: { secret: true } }, schema, select: { o: { $sort: true } }, value: { o: { $sort: 1, secret: 'a' } } });
+	it('refuses a list\'s operators at a value present and not a list, naming its path', () => {
+		const schema = z.object({ o: z.object({ secret: z.string() }), tags: z.array(z.string()).nullable() });
+		const value = { o: { secret: 'a' }, tags: null };
 
-		assert.deepStrictEqual(value, { o: { $sort: 1 } });
+		// @ts-expect-error an operator on an object
+		assert.throws(() => stripSelect({ added: { o: true }, schema, select: { o: { $sort: 1 } }, value }), /'o'/);
+		assert.deepStrictEqual(stripSelect({ added: { o: true }, schema, select: { tags: { $slice: 1 } }, value }), { tags: null });
 	});
 
 	it('reads a $-named field other than a list\'s operators as a field', () => {

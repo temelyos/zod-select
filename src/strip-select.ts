@@ -2,7 +2,7 @@ import { ZodIntersection, ZodType, ZodUnion } from 'zod';
 
 import { mergeSelectValue, SelectObject, SelectValue } from './select-object.js';
 import { InferMergedType, MultiSelect, ZodSelect } from './select.js';
-import { isListOperator, isZodArray, isZodLazy, isZodObject, isZodType, isZodUnion, itemFields, unwrapWrapper } from './utilities.js';
+import { assertListOperatorsOnLists, isListOperator, isZodArray, isZodLazy, isZodObject, isZodType, isZodUnion, itemFields, unwrapWrapper } from './utilities.js';
 
 /** A schema select as plain data, and whether reading it was cut short: at a schema holding itself, or at the limit of the path. */
 interface SchemaSelect {
@@ -272,6 +272,10 @@ export function stripSelect<T extends ZodType<object> | ZodUnion, TSelect extend
 ): InferMergedType<T, TSelect> {
 	const addedSelect = plainSelect(added, schema);
 	const kept = plainSelects(select, schema);
+
+	for (const part of kept) {
+		assertListOperatorsOnLists(value, part);
+	}
 
 	if (holdsListOperator(addedSelect) || readsOperatedListWhole(addedSelect, kept)) {
 		throw new Error('A select added to another can\'t give a list\'s operators, nor read whole a list the select gives them: '

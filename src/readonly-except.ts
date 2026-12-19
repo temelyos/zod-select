@@ -1,5 +1,5 @@
 import { type ListOperators } from './refine-schema.js';
-import { itemFields } from './utilities.js';
+import { assertListOperatorsOnLists, isKeyed, itemFields } from './utilities.js';
 
 /** The keys `T` declares, its index signature left out. */
 type DeclaredKeys<T> = keyof { [K in keyof T as string extends K ? never : number extends K ? never : symbol extends K ? never : K]: 0 };
@@ -135,11 +135,6 @@ function isSelecting(select: PlainSelect | undefined): boolean {
 	return fields === true || (typeof fields === 'object' && Object.keys(fields).some(key => isSelecting(selectAt(fields, key))));
 }
 
-/** Whether `value` is an object a select reads keys of. */
-function isSelectObject(value: unknown): value is { readonly [key: string]: unknown } {
-	return typeof value === 'object' && value !== null;
-}
-
 /** What a list's select selects of each item, or a select of anything else read as one. */
 function itemsSelect(select: PlainSelect | undefined): PlainSelect | undefined {
 	if (typeof select !== 'object') return select;
@@ -203,6 +198,8 @@ function pathOf(path: string, key: string): string {
  * `Buffer`, is handed out as it is, and so is a property frozen in `value`.
  */
 export function readonlyExcept<T extends object, const TSelect extends SelectOf<T>>(value: T, select: TSelect): ReadonlyExcept<T, TSelect> {
+	assertListOperatorsOnLists(value, select);
+
 	// `SelectOf<T>` is a `PlainSelect` for every `T`; the compiler can't see it for a `T` not yet known.
 	return viewOf(value, select as PlainSelect, '') as ReadonlyExcept<T, TSelect>;
 }
@@ -214,7 +211,7 @@ function selectAt(select: PlainSelect | undefined, key: string): PlainSelect | u
 
 	const value = select[key];
 
-	return value === true || isSelectObject(value) ? value : undefined;
+	return value === true || isKeyed(value) ? value : undefined;
 }
 
 /**

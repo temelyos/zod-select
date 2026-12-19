@@ -455,6 +455,7 @@ describe('.buildSelectSchema() with list operators', () => {
 	});
 
 	it('refuses an operator on a field that is not a list, and any other $ key', () => {
+		assert.ok(!select.safeParse({ owner: { $slice: 1 } }).success);
 		assert.ok(!select.safeParse({ owner: { $slice: 1, name: true } }).success);
 		assert.ok(!select.safeParse({ title: { $slice: 1 } }).success);
 		assert.ok(!select.safeParse({ lines: { $limit: 1 } }).success);

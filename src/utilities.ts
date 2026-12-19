@@ -1,5 +1,33 @@
 import { ZodArray, ZodCatch, ZodDefault, ZodLazy, ZodNonOptional, ZodNullable, ZodObject, ZodOptional, ZodPipe, ZodPrefault, ZodReadonly, ZodRecord, ZodType, ZodUnion, ZodUnknown } from 'zod';
 
+/**
+ * Throws where `select` gives a list's operators to a value within `value` that is there and not a list, naming its
+ * dotted path: the operators choose a list's items, and nothing else has any.
+ */
+export function assertListOperatorsOnLists(value: unknown, select: unknown, path = ''): void {
+	if (!isKeyed(value) || !isKeyed(select)) {
+		return;
+	}
+
+	if (Array.isArray(value)) {
+		const fields = itemFields(select);
+
+		if (fields !== true) {
+			value.forEach((element: unknown, index) => assertListOperatorsOnLists(element, fields, `${path}.${index}`));
+		}
+
+		return;
+	}
+
+	if (Object.keys(select).some(key => isListOperator(key))) {
+		throw new Error(`A list's operators are given to '${path.slice(1)}', which holds no list.`);
+	}
+
+	for (const [key, keySelect] of Object.entries(select)) {
+		assertListOperatorsOnLists(value[key], keySelect, `${path}.${key}`);
+	}
+}
+
 export function getInnerType(schema: ZodType, unwrapLazy = true): ZodType {
 	const unwrapped = unwrapWrapper(schema);
 
@@ -20,6 +48,11 @@ export function getInnerType(schema: ZodType, unwrapLazy = true): ZodType {
 
 /** The keys of a list's select that are its operators rather than fields of its items. */
 const LIST_OPERATORS: readonly string[] = ['$filter', '$slice', '$sort'];
+
+/** Whether `value` is an object whose keys can be read. */
+export function isKeyed(value: unknown): value is { readonly [key: string]: unknown } {
+	return (typeof value === 'object') && (value !== null);
+}
 
 /** Whether `key` names one of a list's operators: `$filter`, `$slice` or `$sort`. */
 export function isListOperator(key: string): boolean {

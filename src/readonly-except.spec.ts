@@ -139,11 +139,14 @@ describe('isPathSelected()', () => {
 });
 
 describe('readonlyExcept()', () => {
-	it('should read a $sort key of an object, not a list, as its key', () => {
-		const view = readonlyExcept({ o: { $sort: 1, secret: 'a' } }, { o: { $sort: true } });
+	it('should refuse a list\'s operators at a value present and not a list, naming its path', () => {
+		const absent: { lines: null | string[] } = { lines: null };
 
-		view.o.$sort = 2;
-		assert.throws(() => Reflect.set(view.o, 'secret', 'b'), refused('o.secret'));
+		// @ts-expect-error an operator on an object
+		assert.throws(() => readonlyExcept({ o: { secret: 'a' } }, { o: { $sort: 1 } }), /'o'/);
+		// @ts-expect-error an operator on an object within a list's item
+		assert.throws(() => readonlyExcept({ lines: [{ o: { secret: 'a' } }] }, { lines: { o: { $slice: 1 } } }), /'lines\.0\.o'/);
+		assert.ok(readonlyExcept(absent, { lines: { $slice: 1 } }));
 	});
 
 	it('should write into the value where the select selects it, at any depth', () => {
