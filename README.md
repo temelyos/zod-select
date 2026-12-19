@@ -116,7 +116,7 @@ zodselect types the operators and checks their shape on the wire; the library th
 - On a list of objects, the operators sit beside the fields each item is read with. `$sort` orders by paths within each item (`{ total: -1, 'address.city': 1 }`).
 - On a list of values (strings, numbers, dates, lists), there are no fields: `$sort` is `1` or `-1`, and `$filter` is a condition on the value.
 - On a list of `z.custom` values, class instances, or objects with a function field, `$sort` takes either form; a class with private members sorts as values only.
-- `$slice` is the first `n` items, the last `-n`, or `[skip, n]`. Its type takes any numbers; the wire refuses a non-integer, a negative skip and a count of zero.
+- `$slice` is the first `n` items, the last `-n`, or `[skip, n]`. Its type takes any numbers; the wire refuses a non-integer, `0`, a negative skip and a count below 1.
 - The operators alone, with no field beside them, read the items whole.
 - The read type leaves the operators out: `orders` above reads as `{ number: string }[]`.
 
@@ -285,6 +285,7 @@ const user = createUser({ firstName: true });
 - A schema select names the fields it declares. What it can't pick into is selected whole: a record, a loose object, a tuple, a transform, a union with a member that isn't an object, and a schema where it holds itself.
 - An object that isn't plain data, such as a class instance, is left whole.
 - The value passed in is never changed.
+- `added` can't give a list's operators, nor read a list that `select` gives operators otherwise than `select` does: the read would choose other items. Either throws. So does a list's operator given to a value there that holds no list, naming its path.
 
 Pass `select` as the caller gave it, never the merged select: merged, it names what was added too, so nothing is removed.
 

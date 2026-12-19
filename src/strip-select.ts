@@ -164,6 +164,15 @@ function plainSelects(select: unknown, schema: ZodType): SelectValue[] {
 		.flatMap(part => ((part === schema) ? true : fieldSelect(part)) ?? []);
 }
 
+/** What `select` reads of a value: a list's items whole where it gives the list operators alone, else its fields. */
+function readOf(select: SelectValue): SelectValue {
+	if ((select === true) || isOperatorsOnly(select)) {
+		return true;
+	}
+
+	return Object.fromEntries(Object.entries(select).flatMap(([key, value]) => (isListOperator(key) ? [] : [[key, readOf(value)]])));
+}
+
 /**
  * Whether `added` reads a list that the selects `kept` give operators other than they do, where none of them reads it
  * whole: whole, or by fields where one gives operators alone.
@@ -174,7 +183,7 @@ function readsOperatedListOtherwise(added: SelectValue, kept: readonly SelectVal
 	}
 
 	if (added === true) {
-		return kept.some(holdsListOperator);
+		return kept.some(part => holdsListOperator(part));
 	}
 
 	if (kept.some(isOperatorsOnly)) {
@@ -217,12 +226,9 @@ function schemaSelect(select: ZodType, path = new Set<ZodType>()): SchemaSelect 
 	}
 }
 
-/**
- * `value` without what `added` selects beyond the selects `kept`, in each element of an array; an object that isn't
- * plain data is left whole.
- */
-function strip(value: unknown, added: SelectValue, kept: readonly SelectValue[]): unknown {
-	if (kept.includes(true)) {
+/** `value` without what `added` selects beyond `kept`, in each element of an array; an object that isn't plain data is left whole. */
+function strip(value: unknown, added: SelectValue, kept: SelectValue): unknown {
+	if (kept === true) {
 		return value;
 	}
 
@@ -237,13 +243,13 @@ function strip(value: unknown, added: SelectValue, kept: readonly SelectValue[])
 	return Object.fromEntries(Object.entries(value).flatMap(([key, held]): [string, unknown][] => {
 		// Added whole: every key is one `added` selected.
 		const addedAt = (added === true) ? true : own(added, key);
-		const keptAt = keptAtKey(kept, key);
+		const keptAt = own(kept, key);
 
 		if (addedAt === undefined) {
 			return [[key, held]];
 		}
 
-		return (keptAt.length === 0) ? [] : [[key, strip(held, addedAt, keptAt)]];
+		return (keptAt === undefined) ? [] : [[key, strip(held, addedAt, keptAt)]];
 	}));
 }
 
@@ -287,7 +293,7 @@ export function stripSelect<T extends ZodType<object> | ZodUnion, TSelect extend
 			+ 'otherwise than it does: the read would choose other items than the select does.');
 	}
 
-	return strip(value, addedSelect, kept) as InferMergedType<T, TSelect>;
+	return strip(value, addedSelect, kept.map(readOf).reduce(mergeSelectValue, {})) as InferMergedType<T, TSelect>;
 }
 
 /** The schema select of a field or a select of its own, where a type holding no value is whole: what is there is kept. */

@@ -52,9 +52,18 @@ export function getInnerType(schema: ZodType, unwrapLazy = true): ZodType {
 /** The keys of a list's select that are its operators rather than fields of its items. */
 const LIST_OPERATORS: readonly string[] = ['$filter', '$slice', '$sort'];
 
-/** Whether `select` gives a list's operators anywhere: at its own keys, or within a field it selects. */
-export function holdsListOperator(select: unknown): select is { readonly [key: string]: unknown } {
-	return isKeyed(select) && Object.entries(select).some(([key, value]) => isListOperator(key) || holdsListOperator(value));
+/**
+ * Whether `select` gives a list's operators anywhere: at its own keys, or within a field it selects. A schema given as
+ * a field's select holds none, and a select reached again within itself is read once.
+ */
+export function holdsListOperator(select: unknown, seen = new WeakSet<object>()): select is { readonly [key: string]: unknown } {
+	if (!isKeyed(select) || isZodType(select) || seen.has(select)) {
+		return false;
+	}
+
+	seen.add(select);
+
+	return Object.keys(select).some(key => isListOperator(key) || holdsListOperator(select[key], seen));
 }
 
 /** Whether `value` is an object whose keys can be read. */

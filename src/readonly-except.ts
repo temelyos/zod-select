@@ -150,9 +150,11 @@ function isPlain(value: object): boolean {
 	return Array.isArray(value) || prototype === Object.prototype || prototype === null;
 }
 
-/** Whether `select` selects anything: `true`, or a key that does. */
+/** Whether `select` selects anything: `true`, a list's operators alone, or a key that does. */
 function isSelecting(select: PlainSelect | undefined): boolean {
-	return select === true || isOperatorsOnly(select) || (typeof select === 'object' && Object.keys(select).some(key => isSelecting(selectAt(select, key))));
+	return select === true
+		|| isOperatorsOnly(select)
+		|| (typeof select === 'object' && Object.keys(select).some(key => isSelecting(selectAt(select, key))));
 }
 
 function objectHandler(select: PlainSelect | undefined, path: string, isArray: boolean): ProxyHandler<object> {

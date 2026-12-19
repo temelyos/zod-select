@@ -262,6 +262,19 @@ describe('.stripSelect()', () => {
 		assert.deepStrictEqual(stripSelect({ added: labelled, schema: treeSchema, select: { children: { name: true }, name: true }, value: tree }), { children: [{ name: 'Leaf' }], name: tree.name });
 	});
 
+	it('should read a field given a schema that holds itself, by a getter or a lazy, without walking into the schema', () => {
+		interface Labelled { children: Labelled[], label: string }
+
+		const labelled: z.ZodType<Labelled> = z.lazy(() => z.object({ children: z.array(labelled), label: z.string() }));
+		const tree = { children: [{ children: [], label: 'leaf', name: 'Leaf' }], label: 'root', name: 'Root' };
+
+		const stripped = { children: tree.children, label: 'root' };
+
+		assert.deepStrictEqual(stripSelect({ added: { name: true }, schema: treeSchema, select: { children: labelled, label: true }, value: tree }), stripped);
+		assert.deepStrictEqual(stripSelect({ added: { name: true }, schema: treeSchema, select: { children: treeSchema, label: true }, value: tree }), stripped);
+		assert.deepStrictEqual(stripSelect({ added: { name: true }, schema: treeSchema, select: { children: treeSchema.optional(), label: true }, value: tree }), stripped);
+	});
+
 	it('should stop at a schema built anew at every level, and at one that only wraps itself', () => {
 		const nest = (): z.ZodType<unknown> => z.lazy(() => z.array(nest()));
 		const wrapped: z.ZodType<unknown> = z.lazy(() => z.array(wrapped));

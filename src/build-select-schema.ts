@@ -258,7 +258,8 @@ function listKind(element: ZodType): ListKind {
 		return 'lists';
 	}
 
-	if (isZodObject(inner) && Object.values(inner.shape).some(field => ['custom', 'function'].includes(getInnerType(field).def.type))) {
+	if (isZodObject(inner)
+		&& Object.values(inner.shape).some(field => ['custom', 'function'].includes(getInnerType(field).def.type))) {
 		return 'methods';
 	}
 

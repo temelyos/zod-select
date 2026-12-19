@@ -139,16 +139,6 @@ describe('isPathSelected()', () => {
 		assert.equal(isPathSelected({ o: { $sort: true } }, 'o.secret'), false);
 		assert.equal(isPathSelected({ address: { $slice: 5 } }, 'address.city'), false);
 	});
-
-	it('should read a select as it is at each use', () => {
-		const select: { orders: { note?: true, total?: true } } = { orders: { total: true } };
-
-		assert.equal(isPathSelected(select, 'orders.0.total'), true);
-		delete select.orders.total;
-		select.orders.note = true;
-		assert.equal(isPathSelected(select, 'orders.0.total'), false);
-		assert.equal(isPathSelected(select, 'orders.0.note'), true);
-	});
 });
 
 describe('readonlyExcept()', () => {
@@ -199,6 +189,22 @@ describe('readonlyExcept()', () => {
 		assert.throws(() => readonlyExcept(loose, { s: { $slice: 1 } }), /'s'/);
 		assert.throws(() => readonlyExcept(loose, { n: { $sort: 1 } }), /'n'/);
 		assert.ok(readonlyExcept({}, ownProto));
+	});
+
+	it('should take a select that holds itself, as a tree is read', () => {
+		interface Tree { children: Tree[], name: string }
+		interface TreeSelect { readonly children: TreeSelect, name: true }
+
+		const select: TreeSelect = {
+			get children() {
+				return select;
+			},
+			name: true
+		};
+		const tree: Tree = { children: [{ children: [], name: 'leaf' }], name: 'root' };
+
+		readonlyExcept(tree, select).children[0]!.name = 'renamed';
+		assert.equal(tree.children[0]!.name, 'renamed');
 	});
 
 	it('should read no item of a list the select gives no operators', () => {

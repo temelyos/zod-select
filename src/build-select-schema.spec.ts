@@ -495,7 +495,7 @@ describe('.buildSelectSchema() with list operators', () => {
 		assert.ok(!lists.safeParse({ lists: { $sort: { a: 1 } } }).success);
 	});
 
-	it('should accept the operators on a list that may be null, and refuses them on a field that is one list or another', () => {
+	it('should accept the operators on a list that may be null, and refuse them on a field that is one list or another', () => {
 		const fields = buildSelectSchema(z.object({
 			either: z.union([z.array(line), z.array(z.object({ name: z.string() }))]),
 			nullable: z.union([z.array(line), z.null()])
@@ -513,7 +513,7 @@ describe('.buildSelectSchema() with list operators', () => {
 		assert.ok(!lists.safeParse({ anys: { $sort: { a: 1 } } }).success);
 	});
 
-	it('should accept the operators beside the keys of a list of records, and refuses an operator name as one of its keys', () => {
+	it('should accept the operators beside the keys of a list of records, and refuse an operator name as one of its keys', () => {
 		const records = buildSelectSchema(z.object({ records: z.array(z.record(z.string(), z.number())), values: z.array(z.unknown()) }));
 
 		assert.ok(records.safeParse({ records: { $slice: 1, $sort: { k: -1 }, k: true } }).success);
