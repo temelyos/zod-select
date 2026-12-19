@@ -2,18 +2,18 @@ import { ZodArray, ZodCatch, ZodDefault, ZodLazy, ZodNonOptional, ZodNullable, Z
 
 /**
  * Throws where `select` gives a list's operators to a value within `value` that is there and not a list, naming its
- * dotted path: the operators choose a list's items, and nothing else has any. It walks every item of a list read by
- * fields.
+ * dotted path: the operators choose a list's items, and nothing else has any. It reads `value` only along the paths
+ * to the operators, and the items of a list only where a field of them holds operators in turn.
  */
 export function assertListOperatorsOnLists(value: unknown, select: unknown, path = ''): void {
-	if (!isKeyed(value) || !isKeyed(select)) {
+	if (!holdsListOperator(select) || (value === null) || (value === undefined)) {
 		return;
 	}
 
 	if (Array.isArray(value)) {
-		const fields = itemFields(select);
+		const fields = Object.fromEntries(Object.entries(select).filter(([key]) => !isListOperator(key)));
 
-		if (Object.keys(fields).length > 0) {
+		if (holdsListOperator(fields)) {
 			value.forEach((element: unknown, index) => assertListOperatorsOnLists(element, fields, `${path}.${index}`));
 		}
 
@@ -25,7 +25,9 @@ export function assertListOperatorsOnLists(value: unknown, select: unknown, path
 	}
 
 	for (const [key, keySelect] of Object.entries(select)) {
-		assertListOperatorsOnLists(value[key], keySelect, `${path}.${key}`);
+		const keyValue = (isKeyed(value) && Object.hasOwn(value, key)) ? value[key] : undefined;
+
+		assertListOperatorsOnLists(keyValue, keySelect, `${path}.${key}`);
 	}
 }
 
@@ -49,6 +51,11 @@ export function getInnerType(schema: ZodType, unwrapLazy = true): ZodType {
 
 /** The keys of a list's select that are its operators rather than fields of its items. */
 const LIST_OPERATORS: readonly string[] = ['$filter', '$slice', '$sort'];
+
+/** Whether `select` gives a list's operators anywhere: at its own keys, or within a field it selects. */
+export function holdsListOperator(select: unknown): select is { readonly [key: string]: unknown } {
+	return isKeyed(select) && Object.entries(select).some(([key, value]) => isListOperator(key) || holdsListOperator(value));
+}
 
 /** Whether `value` is an object whose keys can be read. */
 export function isKeyed(value: unknown): value is { readonly [key: string]: unknown } {
@@ -145,11 +152,6 @@ export function isZodUnion(obj: unknown): obj is ZodUnion<ZodType[]> {
 
 export function isZodUnknown(obj: unknown): obj is ZodUnknown {
 	return isZodType(obj) && (obj.def.type === 'unknown');
-}
-
-/** The fields a list's select picks of each item: its keys but the operators, the select itself where it gives none. */
-export function itemFields<T>(select: { readonly [key: string]: T }): { readonly [key: string]: T } {
-	return Object.keys(select).some(isListOperator) ? Object.fromEntries(Object.entries(select).filter(([key]) => !isListOperator(key))) : select;
 }
 
 /**

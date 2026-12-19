@@ -2,7 +2,7 @@ import { ZodIntersection, ZodType, ZodUnion } from 'zod';
 
 import { mergeSelectValue, SelectObject, SelectValue } from './select-object.js';
 import { InferMergedType, MultiSelect, ZodSelect } from './select.js';
-import { assertListOperatorsOnLists, isListOperator, isOperatorsOnly, isZodArray, isZodLazy, isZodObject, isZodType, isZodUnion, itemFields, unwrapWrapper } from './utilities.js';
+import { assertListOperatorsOnLists, holdsListOperator, isListOperator, isOperatorsOnly, isZodArray, isZodLazy, isZodObject, isZodType, isZodUnion, unwrapWrapper } from './utilities.js';
 
 /** A schema select as plain data, and whether reading it was cut short: at a schema holding itself, or at the limit of the path. */
 interface SchemaSelect {
@@ -87,11 +87,6 @@ function fieldSelect(value: unknown): SelectValue | undefined {
 	return ((typeof value === 'object') && (value !== null)) ? objectSelect(value) : undefined;
 }
 
-/** Whether a select gives a list's operators anywhere in it. */
-function holdsListOperator(select: SelectValue): boolean {
-	return (select !== true) && Object.entries(select).some(([key, value]) => isListOperator(key) || holdsListOperator(value));
-}
-
 /** What `schema` wraps, one step in: under an optional or the like, an array's elements, what a lazy gives. Nothing for one that wraps none. */
 function innerOf(schema: ZodType): undefined | ZodType {
 	const unwrapped = unwrapWrapper(schema);
@@ -139,7 +134,7 @@ function objectSelect(select: object): SelectObject {
 	const plain: SelectObject = {};
 
 	for (const [key, value] of Object.entries(select)) {
-		const field = fieldSelect(value) ?? (isListOperator(key) ? {} : undefined);
+		const field = isListOperator(key) ? {} : fieldSelect(value);
 
 		if (field !== undefined) {
 			plain[key] = field;
@@ -227,14 +222,12 @@ function schemaSelect(select: ZodType, path = new Set<ZodType>()): SchemaSelect 
  * plain data is left whole.
  */
 function strip(value: unknown, added: SelectValue, kept: readonly SelectValue[]): unknown {
-	if (Array.isArray(value)) {
-		const keptItems = kept.map(part => ((part === true) ? part : itemFields(part)));
-
-		return keptItems.includes(true) ? value : value.map(element => strip(element, added, keptItems));
-	}
-
 	if (kept.includes(true)) {
 		return value;
+	}
+
+	if (Array.isArray(value)) {
+		return value.map(element => strip(element, added, kept));
 	}
 
 	if (!isPlainObject(value)) {

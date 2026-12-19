@@ -192,6 +192,28 @@ describe('readonlyExcept()', () => {
 		assert.ok(readonlyExcept(absent, { lines: { $slice: 1 } }));
 	});
 
+	it('should refuse a list\'s operators at a string or number, and read a select\'s own keys only', () => {
+		const loose: { [key: string]: unknown } = { n: 5, s: 'a' };
+		const ownProto: { [key: string]: unknown } = JSON.parse('{ "__proto__": { "$slice": 1 } }');
+
+		assert.throws(() => readonlyExcept(loose, { s: { $slice: 1 } }), /'s'/);
+		assert.throws(() => readonlyExcept(loose, { n: { $sort: 1 } }), /'n'/);
+		assert.ok(readonlyExcept({}, ownProto));
+	});
+
+	it('should read no item of a list the select gives no operators', () => {
+		let reads = 0;
+		const lines = [{ a: 1 }];
+
+		Object.defineProperty(lines, 0, { get: () => {
+			reads += 1;
+
+			return { a: 1 };
+		} });
+		readonlyExcept({ lines }, { lines: { a: true } });
+		assert.equal(reads, 0);
+	});
+
 	it('should write into the value where the select selects it, at any depth', () => {
 		const value = customer();
 		const view = readonlyExcept(value, { address: { location: true }, notes: true });
