@@ -73,6 +73,9 @@ type IsList<T> = [Extract<T, readonly unknown[]>] extends [never] ? false : true
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
 type IsTuple<T, TTrue = true, TFalse = false> = T extends [infer TFirst, infer TSecond, ...infer TRest] ? TTrue : TFalse;
 
+/** The items of a list that are objects with fields to select: a date is a value. */
+type ItemObjects<TItem> = Exclude<Extract<TItem, object>, Date>;
+
 type LastOf<T> =
 	UnionToIntersection<T extends any ? () => T : never> extends () => (infer R) ? R : never;
 
@@ -81,7 +84,7 @@ type LastOf<T> =
  * field for objects and any value for values.
  */
 export type ListFilter<TItem> = ListFilterOf<TItem> extends { filter: infer F } ? F
-	: [Extract<TItem, object>] extends [never] ? unknown : Record<string, unknown>;
+	: [ItemObjects<TItem>] extends [never] ? unknown : Record<string, unknown>;
 
 /**
  * Augmented to type a list's `$filter` by its items, such as with a query library's filter:
@@ -107,7 +110,7 @@ export interface ListOperators<TItem> {
 export type ListSlice = number | readonly [number, number];
 
 /** The order of a list: by paths within each object, dotted ones included, or of the values themselves. */
-export type ListSort<TItem> = [Exclude<Extract<TItem, object>, Date>] extends [never] ? -1 | 1 : Readonly<Record<string, -1 | 1>>;
+export type ListSort<TItem> = [ItemObjects<TItem>] extends [never] ? -1 | 1 : Readonly<Record<string, -1 | 1>>;
 
 type NextDepth<T extends number> =
 	T extends 0 ? 1
@@ -159,9 +162,9 @@ export type RefinedTypeSchema<T extends object, TShape, TDepth extends number = 
 						: TShape[K] extends object
 						// Handle array of nested objects
 							? Exclude<T[K], null | undefined> extends ReadonlyArray<infer U>
-								? [Extract<U, object>] extends [never]
+								? [ItemObjects<U>] extends [never]
 									? Zodify<T[K]>
-									: ApplyOptionalNullable<T[K], z.ZodArray<RefinedVariants<Extract<U, object>, TShape[K], NextDepth<TDepth>>>>
+									: ApplyOptionalNullable<T[K], z.ZodArray<RefinedVariants<ItemObjects<U>, TShape[K], NextDepth<TDepth>>>>
 
 								// A nested select reads the object variants, of a union with a plain one too
 								: [Extract<Exclude<T[K], null | undefined>, object>] extends [never]
@@ -236,9 +239,9 @@ type RefineType<T, TIsSimple extends boolean> =
 				: Exclude<T, null | undefined> extends boolean ? Refinement<ApplyOptionalNullable<T, ZodBoolean>, TIsSimple>
 					: Exclude<T, null | undefined> extends Date ? Refinement<ApplyOptionalNullable<T, ZodDate>, TIsSimple>
 						: Exclude<T, null | undefined> extends ReadonlyArray<infer U>
-							? [Extract<U, object>] extends [never]
+							? [ItemObjects<U>] extends [never]
 								? ListOperators<U> | Refinement<Zodify<T>, TIsSimple>
-								: (ListOperators<U> & RefineObject<Extract<U, object>, TIsSimple>) | Refinement<Zodify<T>, TIsSimple>
+								: (ListOperators<U> & RefineObject<ItemObjects<U>, TIsSimple>) | Refinement<Zodify<T>, TIsSimple>
 							: Exclude<T, null | undefined> extends object
 								? IsJsonType<
 									Exclude<T, null | undefined>,

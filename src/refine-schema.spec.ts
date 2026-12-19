@@ -662,6 +662,13 @@ describe('list operators in a select', () => {
 		assert.ok(isTyped);
 	});
 
+	it('takes the operators alone on a list of dates, as values', () => {
+		const refined = refineSchema(z.object({ dates: z.array(z.date()) }), { dates: { $slice: 1, $sort: -1 } });
+		const isTyped: IsEqual<z.output<typeof refined>, { dates: Date[] }> = true;
+
+		assert.ok(isTyped);
+	});
+
 	it('leaves the operators out of the value it picks, as a type', () => {
 		interface Shape { lines: { $slice: 2, sku: true } }
 		const isTyped: IsEqual<RefinedValue<z.output<typeof order>, Shape>, { lines?: undefined | { sku: string }[] }> = true;
