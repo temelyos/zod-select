@@ -2,7 +2,7 @@ import { z, ZodBoolean, ZodIntersection, ZodLazy, ZodObject, ZodOptional, ZodRec
 import { $ZodRecordKey } from 'zod/v4/core';
 
 import { ZodSelect } from './select.js';
-import { getInnerType, isZodLazy, isZodObject, isZodObjectLoose, isZodRecord } from './utilities.js';
+import { getInnerType, isZodArray, isZodLazy, isZodObject, isZodObjectLoose, isZodRecord, unwrapWrapper } from './utilities.js';
 
 export type BasicSelect =
 	ZodObject<
@@ -14,12 +14,46 @@ export type BasicSelect =
 		$ZodRecordKey, Clause | ZodLazy<Clause>
 	>;
 
-type Clause = ZodOptional<ZodBoolean> | ZodOptional<ZodUnion<readonly [ZodBoolean, BasicSelect]>>;
+type Clause = ZodOptional<ZodBoolean> | ZodOptional<ZodUnion<readonly [ZodBoolean, BasicSelect | ListSelect]>>;
+
+/** A list's select: its items' fields and its operators, or for items without fields, the operators alone. */
+type ListSelect = ZodObject | ZodUnion<readonly [ZodType, ZodObject]>;
+
+/** The select of a list, by the select of its items. */
+const listClauses = new WeakMap<Clause | ZodLazy<Clause>, Clause | ZodLazy<Clause>>();
+
+const listSlice = z.union([z.int(), z.tuple([z.int().min(0), z.int().positive()])]).optional();
+
+/** The operators of a list of objects. */
+const objectListOperators = {
+	$filter: z.record(z.string(), z.unknown()).optional(),
+	$slice: listSlice,
+	$sort: z.record(z.string(), z.literal([-1, 1])).optional()
+};
+
+/** The operators of a list of values. */
+const valueListOperators = {
+	$filter: z.unknown(),
+	$slice: listSlice,
+	$sort: z.literal([-1, 1]).optional()
+};
 
 function buildSelect(
 	schema: ZodType,
 	cache = new Map<ZodType, Clause | ZodLazy<Clause>>()
 ): Clause | ZodLazy<Clause> {
+	if (isList(schema)) {
+		const item = buildSelect(getInnerType(schema, false), cache);
+		let list = listClauses.get(item);
+
+		if (list === undefined) {
+			list = isZodLazy(item) ? z.lazy(() => listClause(item.def.getter())) : listClause(item);
+			listClauses.set(item, list);
+		}
+
+		return list;
+	}
+
 	schema = getInnerType(schema, false);
 
 	if (cache.has(schema)) {
@@ -120,6 +154,29 @@ export function buildSelectSchema<T extends ZodType<object> | ZodUnion>(schema: 
 	}
 
 	return (result.def.innerType as ZodUnion).def.options[1] as ZodType<ZodSelect<T, true>, ZodSelect<T, true>>;
+}
+
+/** Whether `schema`, through what wraps it, a lazy aside, is an array. */
+function isList(schema: ZodType): boolean {
+	const unwrapped = unwrapWrapper(schema);
+
+	return unwrapped ? isList(unwrapped) : isZodArray(schema);
+}
+
+/** The select of a list whose items `item` selects: the items' fields with the list's operators beside them. */
+function listClause(item: Clause): Clause {
+	const itemSelect = (item.def.innerType.def.type === 'union') ? item.def.innerType.def.options[1] : undefined;
+	let select: ListSelect;
+
+	if (itemSelect === undefined) {
+		select = z.strictObject(valueListOperators);
+	} else if (isZodObject(itemSelect)) {
+		select = itemSelect.extend(objectListOperators);
+	} else {
+		select = z.union([itemSelect, z.strictObject(objectListOperators)]);
+	}
+
+	return z.union([z.boolean(), select]).optional();
 }
 
 /** A select for a value of any of the clauses' types: their object selects' keys, a key two of them share merged in turn. */

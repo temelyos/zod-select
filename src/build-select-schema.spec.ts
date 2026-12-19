@@ -428,3 +428,43 @@ describe('.buildSelectSchema() regressions', () => {
 		assert.ok(!select.safeParse({ readonly: { bogus: true } }).success);
 	});
 });
+
+describe('.buildSelectSchema() with list operators', () => {
+	const line = z.object({ name: z.string(), qty: z.number() });
+	const schema = z.object({
+		lazyLines: z.lazy(() => z.array(line)),
+		lines: z.array(line).optional(),
+		owner: line,
+		tags: z.array(z.string()).nullable(),
+		title: z.string()
+	});
+	const select = buildSelectSchema(schema);
+
+	it('accepts $filter, $sort and $slice beside the fields of a list of objects', () => {
+		const lines = { $filter: { qty: { $gt: 1 } }, $slice: [10, 5], $sort: { 'name': 1, 'qty': -1 }, name: true };
+
+		assert.deepEqual(select.parse({ lazyLines: { $slice: -2, qty: true }, lines }), { lazyLines: { $slice: -2, qty: true }, lines });
+	});
+
+	it('accepts the operators alone on a list of values, $filter any value and $sort an order', () => {
+		assert.deepEqual(select.parse({ tags: { $filter: 'a', $slice: 3, $sort: -1 } }), { tags: { $filter: 'a', $slice: 3, $sort: -1 } });
+		assert.ok(select.safeParse({ tags: true }).success);
+	});
+
+	it('refuses an operator on a field that is not a list, and any other $ key', () => {
+		assert.ok(!select.safeParse({ owner: { $slice: 1, name: true } }).success);
+		assert.ok(!select.safeParse({ title: { $slice: 1 } }).success);
+		assert.ok(!select.safeParse({ lines: { $limit: 1 } }).success);
+		assert.ok(!select.safeParse({ tags: { $where: 'x' } }).success);
+	});
+
+	it('refuses a malformed operator', () => {
+		assert.ok(!select.safeParse({ lines: { $filter: 'a' } }).success);
+		assert.ok(!select.safeParse({ lines: { $sort: { name: 2 } } }).success);
+		assert.ok(!select.safeParse({ tags: { $sort: { name: 1 } } }).success);
+		assert.ok(!select.safeParse({ tags: { $slice: 1.5 } }).success);
+		assert.ok(!select.safeParse({ tags: { $slice: [-1, 2] } }).success);
+		assert.ok(!select.safeParse({ tags: { $slice: [1, 0] } }).success);
+		assert.ok(!select.safeParse({ tags: { $slice: [1, 2, 3] } }).success);
+	});
+});
