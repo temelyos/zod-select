@@ -1,7 +1,7 @@
 import { strict as assert } from 'assert';
 import { describe, it } from 'node:test';
 
-import { DeepReadonly, isPathSelected, ReadonlyExcept, readonlyExcept, ReadonlyPathError, selectsOverlap } from './readonly-except.js';
+import { DeepReadonly, isPathSelected, PlainSelect, ReadonlyExcept, readonlyExcept, ReadonlyPathError, selectsOverlap } from './readonly-except.js';
 import { IsEqual } from './types.js';
 
 interface Address { city: string, country: string, location?: { lat: number, lng: number } }
@@ -69,6 +69,14 @@ describe('selectsOverlap()', () => {
 		assert.equal(selectsOverlap({ constructor: { name: true } }, {}), false);
 		assert.equal(selectsOverlap({ constructor: { name: true } }, { team: true }), false);
 		assert.equal(selectsOverlap({ constructor: { name: true } }, { constructor: true }), true);
+	});
+
+	it('should take a list\'s operators alone as selecting its items whole, and beside fields as selecting nothing', () => {
+		const sliced: PlainSelect = JSON.parse('{ "lines": { "$slice": 5 } }');
+
+		assert.equal(selectsOverlap(sliced, { lines: true }), true);
+		assert.equal(selectsOverlap({ lines: { $filter: { amount: true } } }, { lines: { item: true } }), true);
+		assert.equal(selectsOverlap({ lines: { $filter: { amount: true }, item: true } }, { lines: { $filter: { amount: true }, note: true } }), false);
 	});
 });
 

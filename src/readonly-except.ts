@@ -1,4 +1,4 @@
-import { isListOperator, isOperatorsOnly } from './utilities.js';
+import { itemFields } from './utilities.js';
 
 /** The keys `T` declares, its index signature left out. */
 type DeclaredKeys<T> = keyof { [K in keyof T as string extends K ? never : number extends K ? never : symbol extends K ? never : K]: 0 };
@@ -68,9 +68,6 @@ export class ReadonlyPathError extends TypeError {
 	}
 }
 
-/** The select of each item of a list, by the list's select. */
-const itemSelects = new WeakMap<object, PlainSelect>();
-
 /** The target of each view handed out, so a view written into a value is written as what it views. */
 const targets = new WeakMap<object, object>();
 
@@ -129,21 +126,14 @@ function isPlain(value: object): boolean {
 
 /** Whether `select` selects anything: `true`, or a key that does. */
 function isSelecting(select: PlainSelect | undefined): boolean {
-	return select === true || (typeof select === 'object' && Object.keys(select).some(key => isSelecting(selectAt(select, key))));
+	const fields = itemsSelect(select);
+
+	return fields === true || (typeof fields === 'object' && Object.keys(fields).some(key => isSelecting(selectAt(fields, key))));
 }
 
-/** What a list's select selects of each item: all of it given operators alone, else its keys but the operators. */
+/** What a list's select selects of each item, or a select of anything else read as one. */
 function itemsSelect(select: PlainSelect | undefined): PlainSelect | undefined {
-	if (typeof select !== 'object') return select;
-
-	let items = itemSelects.get(select);
-
-	if (items === undefined) {
-		items = isOperatorsOnly(select) ? true : Object.fromEntries(Object.entries(select).filter(([key]) => !isListOperator(key)));
-		itemSelects.set(select, items);
-	}
-
-	return items;
+	return (typeof select === 'object') ? itemFields(select) : select;
 }
 
 function objectHandler(select: PlainSelect | undefined, path: string, isArray: boolean): ProxyHandler<object> {
@@ -199,10 +189,7 @@ export function readonlyExcept<T extends object, const TSelect extends SelectOf<
 	return viewOf(value, select as PlainSelect, '') as ReadonlyExcept<T, TSelect>;
 }
 
-/**
- * The select `select` gives `key`: of its own keys only, so a key named as an `Object.prototype` member selects nothing,
- * and none of a list's operators: a list given operators alone is selected whole.
- */
+/** The select `select` gives `key`: of its own keys only, so a key named as an `Object.prototype` member selects nothing. */
 function selectAt(select: PlainSelect | undefined, key: string): PlainSelect | undefined {
 	if (select === true) return true;
 	if (typeof select !== 'object' || !Object.hasOwn(select, key)) return undefined;
@@ -217,13 +204,16 @@ function selectAt(select: PlainSelect | undefined, key: string): PlainSelect | u
  * or both select a key by keys within it that overlap in turn.
  */
 export function selectsOverlap(a: PlainSelect, b: PlainSelect): boolean {
-	if (a === true) return isSelecting(b);
-	if (b === true) return isSelecting(a);
-	if (typeof a !== 'object' || typeof b !== 'object') return false;
+	const mineAll = itemsSelect(a);
+	const theirsAll = itemsSelect(b);
 
-	return Object.keys(a).some((key) => {
-		const mine = selectAt(a, key);
-		const theirs = selectAt(b, key);
+	if (mineAll === true) return isSelecting(theirsAll);
+	if (theirsAll === true) return isSelecting(mineAll);
+	if (typeof mineAll !== 'object' || typeof theirsAll !== 'object') return false;
+
+	return Object.keys(mineAll).some((key) => {
+		const mine = selectAt(mineAll, key);
+		const theirs = selectAt(theirsAll, key);
 
 		return mine !== undefined && theirs !== undefined && selectsOverlap(mine, theirs);
 	});

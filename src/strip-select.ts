@@ -2,7 +2,7 @@ import { ZodIntersection, ZodType, ZodUnion } from 'zod';
 
 import { mergeSelectValue, SelectObject, SelectValue } from './select-object.js';
 import { InferMergedType, MultiSelect, ZodSelect } from './select.js';
-import { isListOperator, isOperatorsOnly, isZodArray, isZodLazy, isZodObject, isZodType, isZodUnion, unwrapWrapper } from './utilities.js';
+import { isListOperator, isZodArray, isZodLazy, isZodObject, isZodType, isZodUnion, itemFields, unwrapWrapper } from './utilities.js';
 
 /** A schema select as plain data, and whether reading it was cut short: at a schema holding itself, or at the limit of the path. */
 interface SchemaSelect {
@@ -74,10 +74,7 @@ function declaredSelect(schema: ZodType, path: Set<ZodType>): SchemaSelect {
 	return whole;
 }
 
-/**
- * What an object select holds for one field: whole for `true`, a function refining it or a list's operators alone, a
- * type as its schema select, else its picks.
- */
+/** What an object select holds for one field: whole for `true` or a function refining it, a type as its schema select, else its picks. */
 function fieldSelect(value: unknown): SelectValue | undefined {
 	if ((value === true) || (typeof value === 'function')) {
 		return true;
@@ -88,6 +85,11 @@ function fieldSelect(value: unknown): SelectValue | undefined {
 	}
 
 	return ((typeof value === 'object') && (value !== null)) ? objectSelect(value) : undefined;
+}
+
+/** Whether a select gives a list's operators anywhere in it. */
+function holdsListOperator(select: SelectValue): boolean {
+	return (select !== true) && Object.entries(select).some(([key, value]) => isListOperator(key) || holdsListOperator(value));
 }
 
 /** What `schema` wraps, one step in: under an optional or the like, an array's elements, what a lazy gives. Nothing for one that wraps none. */
@@ -113,15 +115,6 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 	const prototype: unknown = Object.getPrototypeOf(value);
 
 	return (prototype === Object.prototype) || (prototype === null);
-}
-
-/** What a list's select selects of each item: all of it given operators alone, else its keys but the operators. */
-function itemsSelect(select: SelectValue): SelectValue {
-	if ((select === true) || isOperatorsOnly(select)) {
-		return true;
-	}
-
-	return Object.fromEntries(Object.entries(select).filter(([key]) => !isListOperator(key)));
 }
 
 /** The selects of a union's or an intersection's members merged: everything if any of them is. */
@@ -202,9 +195,9 @@ function schemaSelect(select: ZodType, path = new Set<ZodType>()): SchemaSelect 
 /** `value` without what `added` selects beyond `kept`, in each element of an array; an object that isn't plain data is left whole. */
 function strip(value: unknown, added: SelectValue, kept: SelectValue): unknown {
 	if (Array.isArray(value)) {
-		const keptItems = itemsSelect(kept);
+		const keptItems = (kept === true) ? kept : itemFields(kept);
 
-		return (keptItems === true) ? value : value.map(element => strip(element, itemsSelect(added), keptItems));
+		return (keptItems === true) ? value : value.map(element => strip(element, added, keptItems));
 	}
 
 	if (kept === true) {
@@ -254,7 +247,13 @@ function strip(value: unknown, added: SelectValue, kept: SelectValue): unknown {
 export function stripSelect<T extends ZodType<object> | ZodUnion, TSelect extends MultiSelect<T> = undefined>(
 	{ added, schema, select, value }: StripSelectOptions<T, TSelect>
 ): InferMergedType<T, TSelect> {
-	return strip(value, plainSelect(added, schema), plainSelect(select, schema)) as InferMergedType<T, TSelect>;
+	const addedSelect = plainSelect(added, schema);
+
+	if (holdsListOperator(addedSelect)) {
+		throw new Error('A select added to another can\'t give a list\'s operators: they would choose other items than the select does.');
+	}
+
+	return strip(value, addedSelect, plainSelect(select, schema)) as InferMergedType<T, TSelect>;
 }
 
 /** The schema select of a field or a select of its own, where a type holding no value is whole: what is there is kept. */

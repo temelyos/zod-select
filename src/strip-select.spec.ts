@@ -370,15 +370,8 @@ describe('.stripSelect()', () => {
 		assert.deepStrictEqual(value, user);
 	});
 
-	it('reads a list\'s operators as no fields of its items', () => {
-		const value = stripSelect({
-			added: { orders: { $sort: { total: 1 }, total: true } },
-			schema: userSchema,
-			select: [{ name: true }, { orders: { $filter: { total: { $in: [25] } }, number: true } }],
-			value: { name: 'Ada', orders: [{ $sort: 'kept', number: 'A-1', total: 10 }] }
-		});
-
-		assert.deepStrictEqual(value, { name: 'Ada', orders: [{ $sort: 'kept', number: 'A-1' }] });
+	it('refuses a list\'s operators in the select added', () => {
+		assert.throws(() => stripSelect({ added: { orders: { $sort: { total: 1 }, total: true } }, schema: userSchema, select: { name: true }, value: user }), /operators/);
 	});
 
 	it('reads a $sort key of an object, not a list, as its field', () => {

@@ -550,6 +550,37 @@ describe('.buildSelectSchema() with list operators', () => {
 		assert.ok(party.safeParse({ lines: { $slice: 1, name: true } }).success);
 	});
 
+	it('takes a list of tuples, or of values and lists, as a list of lists', () => {
+		const lists = buildSelectSchema(z.object({
+			mixed: z.array(z.union([z.string(), z.array(line)])),
+			pairs: z.array(z.tuple([z.string(), line]))
+		}));
+
+		assert.ok(lists.safeParse({ mixed: { $sort: 1 }, pairs: { $sort: 1 } }).success);
+		assert.ok(!lists.safeParse({ pairs: { $sort: { name: 1 } } }).success);
+		assert.ok(!lists.safeParse({ mixed: { $sort: { name: 1 } } }).success);
+	});
+
+	it('refuses the operators on a key holding a list of objects in one variant of a union and of values in another', () => {
+		const objects = z.object({ kind: z.literal('a'), lines: z.array(line) });
+		const values = z.object({ kind: z.literal('b'), lines: z.array(z.string()) });
+
+		for (const party of [buildSelectSchema(z.union([objects, values])), buildSelectSchema(z.union([values, objects]))]) {
+			assert.ok(!party.safeParse({ lines: { $slice: 1 } }).success);
+			assert.ok(!party.safeParse({ lines: { $sort: 1 } }).success);
+		}
+	});
+
+	it('refuses the operators on a key a list in one variant of a union and a value in another', () => {
+		const party = buildSelectSchema(z.union([
+			z.object({ kind: z.literal('a'), lines: z.array(line) }),
+			z.object({ kind: z.literal('b'), lines: z.string() })
+		]));
+
+		assert.ok(!party.safeParse({ lines: { $slice: 1 } }).success);
+		assert.ok(party.safeParse({ lines: { name: true } }).success);
+	});
+
 	it('refuses the operators on a key a list in one variant of a union and an object in another', () => {
 		const party = buildSelectSchema(z.union([
 			z.object({ kind: z.literal('a'), lines: z.array(line) }),

@@ -679,13 +679,6 @@ describe('list operators in a select', () => {
 		assert.ok(isTyped);
 	});
 
-	it('leaves the operators out of the value it picks, as a type', () => {
-		interface Shape { lines: { $slice: 2, sku: true } }
-		const isTyped: IsEqual<RefinedValue<z.output<typeof order>, Shape>, { lines?: undefined | { sku: string }[] }> = true;
-
-		assert.ok(isTyped);
-	});
-
 	it('refuses an operator on a field that is not a list, a misspelt operator and a misspelt field beside operators', () => {
 		// @ts-expect-error an operator on an object
 		refineSchema(order, { owner: { $slice: 1, name: true } });
@@ -713,23 +706,27 @@ describe('list operators in a select', () => {
 			}
 		}
 
-		const schema = z.object({ ids: z.array(z.instanceof(Id)), nested: z.array(z.array(z.object({ name: z.string() }))) });
+		class Code {
+			constructor(readonly value: string) {}
 
-		assert.ok(refineSchema(schema, { ids: { $sort: 1 }, nested: { $slice: 1, $sort: -1 } }));
+			toString(): string {
+				return this.value;
+			}
+		}
+
+		const schema = z.object({
+			codes: z.array(z.instanceof(Code)),
+			ids: z.array(z.instanceof(Id)),
+			nested: z.array(z.array(z.object({ name: z.string() })))
+		});
+
+		assert.ok(refineSchema(schema, { codes: { $filter: { $in: [] }, $slice: 5, $sort: 1 }, ids: { $sort: 1 }, nested: { $slice: 1, $sort: -1 } }));
+		// @ts-expect-error a list of instances with a method is sorted as values
+		refineSchema(schema, { codes: { $sort: { value: 1 } } });
 		// @ts-expect-error a list of instances is sorted as values
 		refineSchema(schema, { ids: { $sort: { hex: 1 } } });
 		// @ts-expect-error no field beside the operators of a list of lists
 		refineSchema(schema, { nested: { $slice: 1, name: true } });
-	});
-
-	it('refuses the operators on a tuple and on a field that is a list or an object', () => {
-		const line = z.object({ name: z.string() });
-		const schema = z.object({ either: z.union([z.array(line), line]), pair: z.tuple([z.string(), z.number()]) });
-
-		// @ts-expect-error a tuple
-		refineSchema(schema, { pair: { $slice: 1 } });
-		// @ts-expect-error a list or an object
-		refineSchema(schema, { either: { $slice: 1 } });
 	});
 
 	it('takes the operators on a recursive list', () => {
@@ -756,18 +753,25 @@ describe('list operators in a select', () => {
 		assert.ok(isInferred);
 	});
 
-	it('refuses the operators on a tuple with a rest element, on a field that is one list or another and by fields on a list of any', () => {
+	it('refuses the operators on a tuple, on a field that is one list or another or a list or an object, and by fields on a list of any', () => {
+		const line = z.object({ a: z.string() });
 		const schema = z.object({
 			anys: z.array(z.any()),
-			either: z.union([z.array(z.object({ a: z.string() })), z.array(z.object({ b: z.string() }))]),
+			either: z.union([z.array(line), z.array(z.object({ b: z.string() }))]),
+			listOrObject: z.union([z.array(line), line]),
+			pair: z.tuple([z.string(), z.number()]),
 			rest: z.tuple([z.string()], z.number())
 		});
 
 		assert.ok(refineSchema(schema, { anys: { $sort: 1 } }));
+		// @ts-expect-error a tuple
+		refineSchema(schema, { pair: { $slice: 1 } });
 		// @ts-expect-error a tuple with a rest element
 		refineSchema(schema, { rest: { $slice: 1 } });
 		// @ts-expect-error one list or another
 		refineSchema(schema, { either: { $slice: 1 } });
+		// @ts-expect-error a list or an object
+		refineSchema(schema, { listOrObject: { $slice: 1 } });
 		// @ts-expect-error a list of any is sorted as values
 		refineSchema(schema, { anys: { $sort: { a: 1 } } });
 	});

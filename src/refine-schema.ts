@@ -86,6 +86,9 @@ type ItemObjects<TItem> = IsAny<TItem, never, TItem extends Date | readonly unkn
 	: TItem extends object ? [{ [K in keyof TItem]: TItem[K] }] extends [TItem] ? TItem : never
 		: never>;
 
+/** The items of a list that are objects of data, with no method: filtered and sorted by their fields. */
+type ItemRecords<TItem, TObject = ItemObjects<TItem>> = TObject extends object ? [MethodKeys<TObject>] extends [never] ? TObject : never : never;
+
 type LastOf<T> =
 	UnionToIntersection<T extends any ? () => T : never> extends () => (infer R) ? R : never;
 
@@ -94,7 +97,7 @@ type LastOf<T> =
  * field for objects and any value for values.
  */
 export type ListFilter<TItem> = ListFilterOf<TItem> extends { filter: infer F } ? F
-	: [ItemObjects<TItem>] extends [never] ? unknown : Record<string, unknown>;
+	: [ItemRecords<TItem>] extends [never] ? unknown : Record<string, unknown>;
 
 /**
  * Augmented to type a list's `$filter` by its items, such as with a query library's filter:
@@ -118,7 +121,10 @@ export interface ListOperators<TItem> {
 export type ListSlice = number | readonly [number, number];
 
 /** The order of a list: by paths within each object, dotted ones included, or of the values themselves. */
-export type ListSort<TItem> = [ItemObjects<TItem>] extends [never] ? -1 | 1 : Readonly<Record<string, -1 | 1>>;
+export type ListSort<TItem> = [ItemRecords<TItem>] extends [never] ? -1 | 1 : Readonly<Record<string, -1 | 1>>;
+
+/** The keys of `T` holding a method; an `any` field holds none. */
+type MethodKeys<T> = keyof { [K in keyof T as IsAny<T[K], never, T[K] extends (...args: never[]) => unknown ? K : never>]: 0 };
 
 type NextDepth<T extends number> =
 	T extends 0 ? 1
@@ -247,8 +253,9 @@ type RefineType<T, TIsSimple extends boolean> =
 				: Exclude<T, null | undefined> extends boolean ? Refinement<ApplyOptionalNullable<T, ZodBoolean>, TIsSimple>
 					: Exclude<T, null | undefined> extends Date ? Refinement<ApplyOptionalNullable<T, ZodDate>, TIsSimple>
 						: Exclude<T, null | undefined> extends ReadonlyArray<infer U>
-							? [ItemObjects<U>] extends [never]
-								? (IsList<T> extends true ? ListOperators<U> : never) | Refinement<Zodify<T>, TIsSimple>
+							? [ItemRecords<U>] extends [never]
+								? ([ItemObjects<U>] extends [never] ? never : RefineObject<ItemObjects<U>, TIsSimple>)
+								| (IsList<T> extends true ? ListOperators<U> : never) | Refinement<Zodify<T>, TIsSimple>
 								: Refinement<Zodify<T>, TIsSimple>
 									| (RefineObject<ItemObjects<U>, TIsSimple> & (IsList<T> extends true ? ListOperators<U> : unknown))
 							: Exclude<T, null | undefined> extends object

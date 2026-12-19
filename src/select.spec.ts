@@ -468,10 +468,6 @@ describe('InferType with a schema select', () => {
 describe('a select with list operators', () => {
 	const line = z.object({ name: z.string(), sku: z.string() });
 	const order = z.object({ lines: z.array(line), tags: z.array(z.string()) });
-	const party = z.union([
-		z.object({ kind: z.literal('entity'), lines: z.array(line) }),
-		z.object({ kind: z.literal('user'), tags: z.array(z.string()) })
-	]);
 
 	it('reads a list as the items it picks, the operators left out, and merged with another select', () => {
 		const sliced = { lines: { $slice: 2, $sort: { name: -1 }, name: true }, tags: { $slice: [1, 2] } } as const satisfies ZodSelect<typeof order>;
@@ -490,7 +486,12 @@ describe('a select with list operators', () => {
 			z.object({ dates: z.array(z.date()), kind: z.literal('a'), pair: z.tuple([z.string(), z.string()]) }),
 			z.object({ kind: z.literal('b') })
 		]);
+		const party = z.union([
+			z.object({ kind: z.literal('entity'), lines: z.array(line) }),
+			z.object({ kind: z.literal('user'), tags: z.array(z.string()) })
+		]);
 		const select: ZodSelect<typeof dated, true> = { dates: { $sort: -1 } };
+		const picked: ZodSelect<typeof party, true> = { lines: { $filter: { name: 'a' }, name: true }, tags: { $sort: 1 } };
 
 		// @ts-expect-error a tuple
 		const tuple: ZodSelect<typeof dated, true> = { pair: { $slice: 1 } };
@@ -498,27 +499,8 @@ describe('a select with list operators', () => {
 		const sorted: ZodSelect<typeof dated, true> = { dates: { $sort: { a: 1 } } };
 
 		assert.ok(select);
+		assert.ok(picked);
 		assert.ok(tuple);
 		assert.ok(sorted);
-	});
-
-	it('reads the README\'s select as the items it picks', () => {
-		const schema = z.object({
-			orders: z.array(z.object({ number: z.string(), status: z.string(), total: z.number() })),
-			tags: z.array(z.string())
-		});
-		const select = {
-			orders: { $filter: { status: 'open' }, $slice: [0, 10], $sort: { total: -1 }, number: true },
-			tags: { $slice: 5, $sort: 1 }
-		} as const satisfies ZodSelect<typeof schema>;
-		const isTyped: IsEqual<InferType<typeof schema, typeof select>, { orders: { number: string }[], tags: string[] }> = true;
-
-		assert.ok(isTyped);
-	});
-
-	it('takes the operators on a list of a union schema and in a select as data', () => {
-		const select: ZodSelect<typeof party, true> = { lines: { $filter: { name: 'a' }, name: true }, tags: { $sort: 1 } };
-
-		assert.ok(select);
 	});
 });
