@@ -73,9 +73,12 @@ type IsList<T> = [Exclude<T, null | undefined>] extends [readonly (infer E)[]]
 	? E[] extends Exclude<T, null | undefined> ? true : false
 	: false;
 
-/** Whether a list's select gives its operators alone, and no field: it reads the items whole. */
-type IsOperatorsOnly<TShape> = [keyof TShape] extends [never] ? false
-	: [Exclude<keyof TShape, keyof ListOperators<unknown>>] extends [never] ? true : false;
+/**
+ * Whether a list's select gives its operators and no field, beside them only fields selected `false` or not at all: it
+ * reads the items whole.
+ */
+type IsOperatorsOnly<TShape> = [Extract<keyof TShape, keyof ListOperators<unknown>>] extends [never] ? false
+	: [Exclude<keyof TShape, keyof ListOperators<unknown> | UnselectedKeys<TShape>>] extends [never] ? true : false;
 
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
 type IsTuple<T, TTrue = true, TFalse = false> = T extends [infer TFirst, infer TSecond, ...infer TRest] ? TTrue : TFalse;
@@ -318,6 +321,11 @@ type UnionMergedShape<T extends ZodUnion> = UnionToIntersection<
 export type UnionToIntersection<U> =
 	(U extends any ? (x: U) => void : never) extends (x: infer I) => void ? I : never;
 
+/** The keys of a select `TShape` selected `false` or not at all. */
+type UnselectedKeys<TShape> = {
+	[K in keyof TShape]-?: [TShape[K]] extends [false | undefined] ? K : never
+}[keyof TShape];
+
 export type Zodify<T, TDepth extends number = 0> =
 	ApplyOptionalNullable<T,
 		IsAny<
@@ -370,7 +378,7 @@ export function refineSchema<
 	schema: T,
 	shape: ExactRefineSchema<T, TShape>
 ): RefinedSchema<T, TShape, false> {
-	return refineSchemaUnchecked(schema, shape);
+	return refineSchemaUnchecked<T, TShape>(schema, shape);
 }
 
 // Helper function to refine a single schema field

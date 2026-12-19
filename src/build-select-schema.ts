@@ -216,8 +216,11 @@ function listClause(item: Clause, kind: ListKind): Clause {
 		select = z
 			.strictObject((kind === 'unknowns') ? valueListOperators : objectListOperators)
 			.catchall(itemSelect.def.valueType)
-			.refine(value => itemSelect.safeParse(Object.fromEntries(Object.entries(value).filter(([key]) => !isListOperator(key))))
-				.success);
+			.refine((value) => {
+				const fields = Object.entries(value).filter(([key]) => !isListOperator(key));
+
+				return itemSelect.safeParse(Object.fromEntries(fields)).success;
+			});
 	} else {
 		select = z.union([itemSelect, operatorsGiven(valueListOperators)]);
 	}

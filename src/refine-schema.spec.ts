@@ -672,6 +672,15 @@ describe('list operators in a select', () => {
 		assert.ok(isTyped);
 	});
 
+	it('reads the items of an object list whole when the operators come beside fields selected false or not at all', () => {
+		const refined = refineSchema(order, { lines: { $slice: 1, name: false, price: undefined } });
+		const lines = [{ name: 'a', price: 1, sku: 's' }];
+		const isTyped: IsEqual<z.output<typeof refined>, { lines?: undefined | { name: string, price: number, sku: string }[] }> = true;
+
+		deepStrictEqual(refined.parse({ lines, note: 'n', owner: { name: 'o' }, tags: [] }), { lines });
+		assert.ok(isTyped);
+	});
+
 	it('takes the operators in an exact refine shape', () => {
 		const shape: ExactRefineSchema<typeof order, { lines: { $slice: 1, name: true } }> = { lines: { $slice: 1, name: true } };
 

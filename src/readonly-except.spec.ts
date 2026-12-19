@@ -77,6 +77,8 @@ describe('selectsOverlap()', () => {
 		assert.equal(selectsOverlap({ lines: { $slice: 5 } }, { lines: true }), true);
 		assert.equal(selectsOverlap({ lines: { $filter: { amount: 5 } } }, { lines: { item: true } }), true);
 		assert.equal(selectsOverlap({ lines: { $filter: { amount: 5 }, item: true } }, { lines: { $filter: { amount: 5 }, note: true } }), false);
+		assert.equal(selectsOverlap({ lines: { $slice: 5, note: false } }, { lines: { item: true } }), true);
+		assert.equal(selectsOverlap({ lines: { item: true } }, { lines: { $slice: 5, note: undefined } }), true);
 	});
 
 	it('should take a simple ZodSelect of a schema with lists, operators and all', () => {
@@ -151,6 +153,7 @@ describe('readonlyExcept()', () => {
 		assert.throws(() => Reflect.set(readonlyExcept(value, { lines: { $filter: { a: 1 } } }).lines[1]!, 'a', 9), refused('lines.1.a'));
 		assert.throws(() => Reflect.set(readonlyExcept(value, { lines: { $filter: undefined } }).lines[1]!, 'a', 9), refused('lines.1.a'));
 		assert.throws(() => Reflect.set(readonlyExcept(value, { m: { $slice: 1 } }).m[0]!, '1', 3), refused('m.0.1'));
+		assert.throws(() => Reflect.set(readonlyExcept(value, { lines: { $slice: 1, a: false } }).lines[1]!, 'a', 9), refused('lines.1.a'));
 		delete select.lines.a;
 		select.lines.$slice = 1;
 		assert.throws(() => Reflect.set(view.lines[0]!, 'a', 9), refused('lines.0.a'));
@@ -190,6 +193,8 @@ describe('readonlyExcept()', () => {
 
 		assert.throws(() => readonlyExcept(loose, { s: { $slice: 1 } }).s, /'s'/);
 		assert.throws(() => readonlyExcept(loose, { n: { $sort: 1 } }).n, /'n'/);
+		// @ts-expect-error an operator on a frozen string
+		assert.throws(() => Object.getOwnPropertyDescriptor(readonlyExcept(Object.freeze({ s: 'a' }), { s: { $slice: 1 } }), 's'), /'s'/);
 		assert.ok(readonlyExcept({}, ownProto));
 	});
 

@@ -408,12 +408,16 @@ describe('.stripSelect()', () => {
 		assert.throws(() => stripSelect({ added: userSchema, schema: userSchema, select, value: user }), /operators/);
 	});
 
-	it('should read a list\'s operators beside fields selected false as selecting none of its items\' fields', () => {
-		const added = { orders: { total: true } } as const;
-		const expected = { ...user, orders: user.orders.map(({ number }) => ({ number })) };
+	it('should read a list\'s operators beside fields selected false or not at all as given alone', () => {
+		const selects = [{ $slice: 5, total: false }, { $slice: 5, total: undefined }, { $slice: 5, number: false, total: false }] as const;
+		const withoutEmail = Object.fromEntries(Object.entries(user).filter(([key]) => key !== 'email'));
 
-		assert.deepStrictEqual(stripSelect({ added, schema: userSchema, select: { orders: { $slice: 5, total: false } }, value: user }), expected);
-		assert.deepStrictEqual(stripSelect({ added, schema: userSchema, select: { orders: { $slice: 5, total: undefined } }, value: user }), expected);
+		for (const orders of selects) {
+			assert.throws(() => stripSelect({ added: { orders: { total: true } }, schema: userSchema, select: { orders }, value: user }), /operators/);
+			assert.throws(() => stripSelect({ added: { orders: true }, schema: userSchema, select: { orders }, value: user }), /operators/);
+			assert.throws(() => stripSelect({ added: userSchema, schema: userSchema, select: { orders }, value: user }), /operators/);
+			assert.deepStrictEqual(stripSelect({ added: { email: true }, schema: userSchema, select: { name: true, orders }, value: user }), withoutEmail);
+		}
 	});
 
 	it('should refuse a select added that picks fields of a list the select gives operators alone', () => {

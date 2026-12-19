@@ -3,7 +3,7 @@ import { ZodArray, ZodCatch, ZodDefault, ZodLazy, ZodNonOptional, ZodNullable, Z
 /** Throws where `select` gives a list's operators to `value`, there and not a list, naming its dotted `path`. */
 export function assertListOperatorsOnList(value: unknown, select: unknown, path: string): void {
 	if ((value !== null) && (value !== undefined) && !Array.isArray(value) && isKeyed(select)
-		&& (Object.hasOwn(select, '$filter') || Object.hasOwn(select, '$slice') || Object.hasOwn(select, '$sort'))) {
+		&& Object.keys(select).some(isListOperator)) {
 		throw new Error(`A list's operators are given to '${path}', which holds no list.`);
 	}
 }
@@ -85,15 +85,19 @@ export function isListOperator(key: string): boolean {
 	return LIST_OPERATORS.includes(key);
 }
 
-/** Whether `select` gives a list operators alone, and no field: it reads the list's items whole. */
+/**
+ * Whether `select` gives a list operators and no field, beside them only fields selected `false` or not at all: it
+ * reads the list's items whole.
+ */
 export function isOperatorsOnly(select: unknown): boolean {
 	if (!isKeyed(select)) {
 		return false;
 	}
 
-	const keys = Object.keys(select);
+	const entries = Object.entries(select);
 
-	return (keys.length > 0) && keys.every(isListOperator);
+	return entries.some(([key]) => isListOperator(key))
+		&& entries.every(([key, value]) => isListOperator(key) || (value === false) || (value === undefined));
 }
 
 export function isZodArray(obj: unknown): obj is ZodArray<ZodType> {

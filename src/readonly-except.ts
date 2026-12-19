@@ -198,7 +198,7 @@ function objectHandler(select: PlainSelect | undefined, path: string, isArray: b
 		getOwnPropertyDescriptor: (target, key) => {
 			const descriptor = Reflect.getOwnPropertyDescriptor(target, key);
 
-			return descriptor && 'value' in descriptor && (descriptor.configurable || descriptor.writable)
+			return descriptor && 'value' in descriptor
 				? { ...descriptor, value: read(target, key, descriptor.value) }
 				: descriptor;
 		},

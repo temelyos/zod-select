@@ -126,10 +126,7 @@ function membersSelect(members: readonly ZodType[], path: Set<ZodType>): SchemaS
 	}, { isCut: false, plain: {} });
 }
 
-/**
- * An object select as plain data, what is `false` left out: nothing where that leaves a list's operators alone, beside
- * fields it selects none of.
- */
+/** An object select as plain data, what is `false` left out. */
 function objectSelect(select: object): SelectObject {
 	const plain: SelectObject = {};
 
@@ -141,7 +138,7 @@ function objectSelect(select: object): SelectObject {
 		}
 	}
 
-	return (isOperatorsOnly(plain) && !isOperatorsOnly(select)) ? {} : plain;
+	return plain;
 }
 
 /** What `select` holds for `key`, as its own key only. */
@@ -283,7 +280,9 @@ export function stripSelect<T extends ZodType<object> | ZodUnion, TSelect extend
 		assertListOperatorsOnLists(value, part);
 	}
 
-	if ([added].flat().some(part => holdsListOperator(part)) || (isOperated && readsOperatedListOtherwise(addedSelect, kept))) {
+	const isAddedOperated = [added].flat().some(part => holdsListOperator(part));
+
+	if (isAddedOperated || (isOperated && readsOperatedListOtherwise(addedSelect, kept))) {
 		throw new Error('A select added to another can\'t give a list\'s operators, nor read a list the select gives them '
 			+ 'otherwise than it does: the read would choose other items than the select does.');
 	}

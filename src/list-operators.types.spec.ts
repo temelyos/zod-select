@@ -328,11 +328,13 @@ describe('list operators, as types', () => {
 			InferType<Schema, { lines: { name: true } }>
 		> = true;
 		const isWhole: IsEqual<InferType<Schema, { lines: { $slice: 2 }, strings: { $sort: 1 } }>, InferType<Schema, { lines: true, strings: true }>> = true;
+		const isWholeBesideFalse: IsEqual<InferType<Schema, { lines: { $slice: 2, name: false } }>, InferType<Schema, { lines: true }>> = true;
 		const isRefined: IsEqual<RefinedValue<Value, { groups: { lines: { $slice: 1, qty: true } } }>, RefinedValue<Value, { groups: { lines: { qty: true } } }>> = true;
 		const isArray: IsEqual<InferType<Schema, { lines: { $slice: 2, name: true } }>, { lines: { name: string }[] }> = true;
 
 		assert.ok(isPicked);
 		assert.ok(isWhole);
+		assert.ok(isWholeBesideFalse);
 		assert.ok(isRefined);
 		assert.ok(isArray);
 	});

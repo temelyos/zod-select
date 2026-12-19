@@ -117,7 +117,7 @@ zodselect types the operators and checks their shape on the wire; the library th
 - On a list of values (strings, numbers, dates, lists), there are no fields: `$sort` is `1` or `-1`, and `$filter` is a condition on the value.
 - On a list of `z.custom` values, class instances, or objects with a function field, `$sort` takes either form; a class with private members sorts as values only.
 - `$slice` is the first `n` items, the last `-n`, or `[skip, n]`. Its type takes any numbers; the wire refuses a non-integer, `0`, a negative skip and a count below 1.
-- The operators alone, with no field beside them, read the items whole.
+- The operators alone, with no field beside them selected, read the items whole: `{ $slice: 5, total: false }` reads them as `{ $slice: 5 }` does.
 - The read type leaves the operators out: `orders` above reads as `{ number: string }[]`.
 
 What `$filter` takes is up to the library that runs it. Type it by augmenting `ListFilterOf`, for example with a query library's filter:
