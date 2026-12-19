@@ -381,6 +381,13 @@ describe('.stripSelect()', () => {
 		assert.deepStrictEqual(value, { name: 'Ada', orders: [{ $sort: 'kept', number: 'A-1' }] });
 	});
 
+	it('reads a $sort key of an object, not a list, as its field', () => {
+		const schema = z.object({ o: z.object({ $sort: z.number(), secret: z.string() }) });
+		const value = stripSelect({ added: { o: { secret: true } }, schema, select: { o: { $sort: true } }, value: { o: { $sort: 1, secret: 'a' } } });
+
+		assert.deepStrictEqual(value, { o: { $sort: 1 } });
+	});
+
 	it('reads a $-named field other than a list\'s operators as a field', () => {
 		const schema = z.object({ $type: z.string(), name: z.string(), note: z.string() });
 		const value = { $type: 't', name: 'n', note: 'o' };

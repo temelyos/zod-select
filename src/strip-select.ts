@@ -79,7 +79,7 @@ function declaredSelect(schema: ZodType, path: Set<ZodType>): SchemaSelect {
  * type as its schema select, else its picks.
  */
 function fieldSelect(value: unknown): SelectValue | undefined {
-	if ((value === true) || (typeof value === 'function') || isOperatorsOnly(value)) {
+	if ((value === true) || (typeof value === 'function')) {
 		return true;
 	}
 
@@ -102,7 +102,7 @@ function innerOf(schema: ZodType): undefined | ZodType {
 		return schema.def.element as ZodType;
 	}
 
-	return isZodLazy(schema) ? schema.def.getter() as ZodType : undefined;
+	return isZodLazy(schema) ? schema.def.getter() : undefined;
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -113,6 +113,15 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 	const prototype: unknown = Object.getPrototypeOf(value);
 
 	return (prototype === Object.prototype) || (prototype === null);
+}
+
+/** What a list's select selects of each item: all of it given operators alone, else its keys but the operators. */
+function itemsSelect(select: SelectValue): SelectValue {
+	if ((select === true) || isOperatorsOnly(select)) {
+		return true;
+	}
+
+	return Object.fromEntries(Object.entries(select).filter(([key]) => !isListOperator(key)));
 }
 
 /** The selects of a union's or an intersection's members merged: everything if any of them is. */
@@ -129,7 +138,7 @@ function objectSelect(select: object): SelectObject {
 	const plain: SelectObject = {};
 
 	for (const [key, value] of Object.entries(select)) {
-		const field = isListOperator(key) ? undefined : fieldSelect(value);
+		const field = fieldSelect(value) ?? (isListOperator(key) ? {} : undefined);
 
 		if (field !== undefined) {
 			plain[key] = field;
@@ -192,12 +201,14 @@ function schemaSelect(select: ZodType, path = new Set<ZodType>()): SchemaSelect 
 
 /** `value` without what `added` selects beyond `kept`, in each element of an array; an object that isn't plain data is left whole. */
 function strip(value: unknown, added: SelectValue, kept: SelectValue): unknown {
-	if (kept === true) {
-		return value;
+	if (Array.isArray(value)) {
+		const keptItems = itemsSelect(kept);
+
+		return (keptItems === true) ? value : value.map(element => strip(element, itemsSelect(added), keptItems));
 	}
 
-	if (Array.isArray(value)) {
-		return value.map(element => strip(element, added, kept));
+	if (kept === true) {
+		return value;
 	}
 
 	if (!isPlainObject(value)) {

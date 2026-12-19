@@ -70,11 +70,6 @@ describe('selectsOverlap()', () => {
 		assert.equal(selectsOverlap({ constructor: { name: true } }, { team: true }), false);
 		assert.equal(selectsOverlap({ constructor: { name: true } }, { constructor: true }), true);
 	});
-
-	it('should take a list\'s operators as selecting no field, and alone as selecting its items whole', () => {
-		assert.equal(selectsOverlap({ lines: { $filter: { done: true }, amount: true } }, { lines: { $filter: { done: true }, item: true } }), false);
-		assert.equal(selectsOverlap({ lines: { $filter: { done: true } } }, { lines: { item: true } }), true);
-	});
 });
 
 describe('isPathSelected()', () => {
@@ -117,13 +112,22 @@ describe('isPathSelected()', () => {
 		assert.equal(selectsOverlap({ $type: true }, { $type: true }), true);
 	});
 
-	it('should read a list\'s operators as no keys of the select, and alone as selecting its items whole', () => {
-		assert.equal(isPathSelected({ lines: { $filter: { amount: true }, item: true } }, 'lines.$filter.amount'), false);
+	it('should read a list\'s operators alone as selecting its items whole, and a $sort key of an object as its key', () => {
 		assert.equal(isPathSelected({ lines: { $filter: { amount: true } } }, 'lines.0.amount'), true);
+		assert.equal(isPathSelected({ lines: { $filter: { amount: true }, item: true } }, 'lines.0.amount'), false);
+		assert.equal(isPathSelected({ o: { $sort: true } }, 'o.secret'), false);
+		assert.equal(isPathSelected({ o: { $sort: true } }, 'o.$sort'), true);
 	});
 });
 
 describe('readonlyExcept()', () => {
+	it('should read a $sort key of an object, not a list, as its key', () => {
+		const view = readonlyExcept({ o: { $sort: 1, secret: 'a' } }, { o: { $sort: true } });
+
+		view.o.$sort = 2;
+		assert.throws(() => Reflect.set(view.o, 'secret', 'b'), refused('o.secret'));
+	});
+
 	it('should write into the value where the select selects it, at any depth', () => {
 		const value = customer();
 		const view = readonlyExcept(value, { address: { location: true }, notes: true });

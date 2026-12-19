@@ -16,22 +16,35 @@ export type BasicSelect =
 
 type Clause = ZodOptional<ZodBoolean> | ZodOptional<ZodUnion<readonly [ZodBoolean, BasicSelect | ListSelect]>>;
 
+/** What a list holds, as its select reads it: objects, lists, custom values a select can't see into, or other values. */
+type ListKind = 'customs' | 'items' | 'lists' | 'values';
+
 /** A list's select: its items' fields and its operators, or for a list of lists, its items' fields or its operators. */
 type ListSelect = ZodObject | ZodUnion<readonly [ZodType, ZodObject]>;
 
-/** The select of a list, by the select of its items. */
-const listClauses = new WeakMap<Clause | ZodLazy<Clause>, Clause | ZodLazy<Clause>>();
+/** The select of a list, by the schema of its items. */
+const listClauses = new WeakMap<ZodType, Clause | ZodLazy<Clause>>();
 
 /** The selects of lists, whose operators a union keeps only where each of its variants is a list. */
 const listSelects = new WeakSet<ZodType>();
 
 const listSlice = z.union([z.int(), z.tuple([z.int().min(0), z.int().positive()])]).optional();
 
+/** An order of a list of objects: one path or more, each segment of it neither empty nor starting with `$`. */
+const pathSort = z.record(z.string().regex(/^[^$.][^.]*(?:\.[^$.][^.]*)*$/), z.literal([-1, 1])).refine(sort => Object.keys(sort).length > 0);
+
+/** The operators of a list of custom values, whose fields a select can't see: either order. */
+const customListOperators = {
+	$filter: z.unknown().optional(),
+	$slice: listSlice,
+	$sort: z.union([z.literal([-1, 1]), pathSort]).optional()
+};
+
 /** The operators of a list of objects. */
 const objectListOperators = {
 	$filter: z.record(z.string(), z.unknown()).optional(),
 	$slice: listSlice,
-	$sort: z.record(z.string(), z.literal([-1, 1])).optional()
+	$sort: pathSort.optional()
 };
 
 /** The operators where no list is: refused. */
@@ -55,18 +68,13 @@ function buildSelect(
 	const element = listElement(schema);
 
 	if (element !== undefined) {
-		const item = buildSelect(getInnerType(element, false), cache);
-		const kind = (listElement(element) !== undefined) ? 'lists' : (getInnerType(element).def.type === 'unknown') ? 'values' : 'items';
-
-		if (kind === 'lists') {
-			return isZodLazy(item) ? z.lazy(() => listClause(item.def.getter(), kind)) : listClause(item, kind);
-		}
-
-		let list = listClauses.get(item);
+		let list = listClauses.get(element);
 
 		if (list === undefined) {
-			list = isZodLazy(item) ? z.lazy(() => listClause(item.def.getter(), kind)) : listClause(item, kind);
-			listClauses.set(item, list);
+			const item = buildSelect(getInnerType(element, false), cache);
+
+			list = isZodLazy(item) ? z.lazy(() => listClause(resolvedClause(item), listKind(element))) : listClause(item, listKind(element));
+			listClauses.set(element, list);
 		}
 
 		return list;
@@ -80,7 +88,7 @@ function buildSelect(
 
 	if (isZodLazy(schema)) {
 		const select = z.lazy(() => {
-			return buildSelect(schema.def.getter() as ZodType, cache) as Clause;
+			return buildSelect(schema.def.getter(), cache) as Clause;
 		});
 
 		cache.set(schema, select);
@@ -154,11 +162,15 @@ function buildSelect(
 	}
 
 	if (schema.def.type === 'union') {
-		types = (schema as ZodUnion).def.options as ZodType[];
+		types = ((schema as ZodUnion).def.options as ZodType[]).filter(option => !['null', 'undefined'].includes(option.def.type));
+
+		if (types.length === 1) {
+			return buildSelect(types[0]!, cache);
+		}
 	}
 
 	if (types) {
-		return mergeSelects(types.map(type => buildSelect(type, cache)));
+		return mergeSelects(types.map(type => buildSelect(type, cache)), false);
 	}
 
 	return z.boolean().optional();
@@ -178,12 +190,12 @@ export function buildSelectSchema<T extends ZodType<object> | ZodUnion>(schema: 
  * The select of a list whose items `item` selects: the items' fields with the list's operators beside them, the keys of
  * records or unknown values with theirs. A list of lists takes its items' fields or its operators, not both.
  */
-function listClause(item: Clause, kind: 'items' | 'lists' | 'values'): Clause {
+function listClause(item: Clause, kind: ListKind): Clause {
 	const itemSelect = (item.def.innerType.def.type === 'union') ? item.def.innerType.def.options[1] : undefined;
 	let select: ListSelect;
 
 	if (itemSelect === undefined) {
-		select = z.strictObject(valueListOperators);
+		select = z.strictObject((kind === 'customs') ? customListOperators : valueListOperators);
 	} else if ((kind !== 'lists') && isZodObject(itemSelect)) {
 		select = itemSelect.extend(objectListOperators);
 	} else if ((kind !== 'lists') && isZodRecord(itemSelect)) {
@@ -204,19 +216,34 @@ function listClause(item: Clause, kind: 'items' | 'lists' | 'values'): Clause {
 
 /** The items' schema of a list, through what wraps it, a lazy aside; nothing for any other schema. */
 function listElement(schema: ZodType): undefined | ZodType {
-	const unwrapped = unwrapWrapper(schema);
-
-	if (unwrapped) {
-		return listElement(unwrapped);
+	for (let inner: undefined | ZodType = schema; inner !== undefined; inner = unwrapWrapper(inner)) {
+		if (isZodArray(inner)) {
+			return inner.def.element;
+		}
 	}
 
-	return isZodArray(schema) ? schema.def.element : undefined;
+	return undefined;
+}
+
+/** What a list of `element` holds, through what wraps it and every lazy. */
+function listKind(element: ZodType): ListKind {
+	let inner = element;
+
+	for (let next: undefined | ZodType = element; next !== undefined; next = unwrapWrapper(inner) ?? (isZodLazy(inner) ? inner.def.getter() : undefined)) {
+		inner = next;
+	}
+
+	if (isZodArray(inner)) {
+		return 'lists';
+	}
+
+	return (inner.def.type === 'unknown') ? 'values' : (inner.def.type === 'custom') ? 'customs' : 'items';
 }
 
 /** A select for a value of any of the clauses' types: their object selects' keys, a key two of them share merged in turn. */
-function mergeClauses(clauses: Clause[]): Clause {
+function mergeClauses(clauses: Clause[], isListKept: boolean): Clause {
 	const keySelects: Record<string, (Clause | ZodLazy<Clause>)[]> = {};
-	const isList = clauses.every(clause => (clause.def.innerType.def.type === 'union') && listSelects.has(clause.def.innerType.def.options[1]));
+	const isList = isListKept && clauses.every(clause => (clause.def.innerType.def.type === 'union') && listSelects.has(clause.def.innerType.def.options[1]));
 	let isStrict = false;
 
 	for (const clause of clauses) {
@@ -266,14 +293,22 @@ function mergeKeySelects(selects: (Clause | ZodLazy<Clause>)[]): Clause | ZodLaz
 		return selects[0]!;
 	}
 
-	return mergeSelects(selects.filter(isNested));
+	return mergeSelects(selects.filter(isNested), true);
 }
 
-/** Selects merged into one, lazily when any is lazy, as a recursive one may not be built yet. */
-function mergeSelects(selects: (Clause | ZodLazy<Clause>)[]): Clause | ZodLazy<Clause> {
+/**
+ * Selects merged into one, lazily when any is lazy, as a recursive one may not be built yet. The operators of lists are
+ * kept where `isListKept`, the selects being those of one key that each variant of a union holds a list in.
+ */
+function mergeSelects(selects: (Clause | ZodLazy<Clause>)[], isListKept: boolean): Clause | ZodLazy<Clause> {
 	if (selects.some(select => isZodLazy(select))) {
-		return z.lazy(() => mergeClauses(selects.map(select => (isZodLazy(select) ? select.def.getter() : select))));
+		return z.lazy(() => mergeClauses(selects.map(select => (isZodLazy(select) ? select.def.getter() : select)), isListKept));
 	}
 
-	return mergeClauses(selects as Clause[]);
+	return mergeClauses(selects as Clause[], isListKept);
+}
+
+/** A select, through every lazy one. */
+function resolvedClause(clause: Clause | ZodLazy<Clause>): Clause {
+	return isZodLazy(clause) ? resolvedClause(clause.def.getter()) : clause;
 }

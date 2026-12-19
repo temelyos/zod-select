@@ -100,11 +100,18 @@ const user = find([
 On a list (an array, not a tuple), a select also takes `$filter`, `$sort` and `$slice`: which items come back, and in what order. They apply in that order: filtered, then sorted, then sliced.
 
 ```ts
+const Schema = z.object({
+	orders: z.array(z.object({ number: z.string(), status: z.string(), total: z.number() })),
+	tags: z.array(z.string())
+});
+
 const select = {
 	orders: { $filter: { status: 'open' }, $slice: [0, 10], $sort: { total: -1 }, number: true },
 	tags: { $slice: 5, $sort: 1 }
-};
+} as const satisfies ZodSelect<typeof Schema>;
 ```
+
+zodselect types the operators and checks their shape on the wire; the library that reads the data applies them. It doesn't look inside `$filter`: validate a filter from outside yourself before running it.
 
 - On a list of objects, the operators sit beside the fields each item is read with. `$sort` orders by paths within each item (`{ total: -1, 'address.city': 1 }`).
 - On a list of values (strings, numbers, dates, ids, lists), there are no fields: `$sort` is `1` or `-1`, and `$filter` is a condition on the value.

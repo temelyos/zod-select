@@ -3,6 +3,7 @@ import { describe, it } from 'node:test';
 import { z, ZodError } from 'zod';
 
 import { type ExactRefineSchema, type RefinedValue, refineSchema, type RefineSchema, refineSchemaUnchecked } from './refine-schema.js';
+import { type InferType, type ZodSelect } from './select.js';
 import { type IsEqual } from './types.js';
 
 describe('.refineSchema()', () => {
@@ -705,7 +706,7 @@ describe('list operators in a select', () => {
 
 	it('types a list of class instances, and a list of lists, as a list of values', () => {
 		class Id {
-			constructor(readonly hex: string) {}
+			constructor(private readonly hex: string) {}
 
 			toHexString(): string {
 				return this.hex;
@@ -738,6 +739,43 @@ describe('list operators in a select', () => {
 		assert.ok(refineSchema(node, { children: { $slice: 1, children: { $sort: { name: 1 }, name: true }, name: true } }));
 		// @ts-expect-error a misspelt field in a recursive list
 		refineSchema(node, { children: { $slice: 1, nmae: true } });
+	});
+
+	it('selects within items holding a function, and takes the operators on a list that may be null', () => {
+		const schema = z.object({
+			maybe: z.array(z.object({ name: z.string() })).nullable(),
+			tasks: z.array(z.object({ name: z.string(), run: z.custom<() => void>() }))
+		});
+		const refined = refineSchema(schema, { maybe: { $slice: 1, name: true }, tasks: { name: true } });
+		const select: ZodSelect<typeof schema, true> = { tasks: { $slice: 1, name: true } };
+		const isTyped: IsEqual<z.output<typeof refined>, { maybe: null | { name: string }[], tasks: { name: string }[] }> = true;
+		const isInferred: IsEqual<InferType<typeof schema, { tasks: { name: true } }>, { tasks: { name: string }[] }> = true;
+
+		assert.ok(select);
+		assert.ok(isTyped);
+		assert.ok(isInferred);
+	});
+
+	it('refuses the operators on a tuple with a rest element, on a field that is one list or another and by fields on a list of any', () => {
+		const schema = z.object({
+			anys: z.array(z.any()),
+			either: z.union([z.array(z.object({ a: z.string() })), z.array(z.object({ b: z.string() }))]),
+			rest: z.tuple([z.string()], z.number())
+		});
+
+		assert.ok(refineSchema(schema, { anys: { $sort: 1 } }));
+		// @ts-expect-error a tuple with a rest element
+		refineSchema(schema, { rest: { $slice: 1 } });
+		// @ts-expect-error one list or another
+		refineSchema(schema, { either: { $slice: 1 } });
+		// @ts-expect-error a list of any is sorted as values
+		refineSchema(schema, { anys: { $sort: { a: 1 } } });
+	});
+
+	it('reads a $sort key of an object, not a list, as its field', () => {
+		const schema = z.object({ o: z.object({ $sort: z.number(), secret: z.string() }) });
+
+		deepStrictEqual(refineSchema(schema, { o: { $sort: true } }).parse({ o: { $sort: 1, secret: 's' } }), { o: { $sort: 1 } });
 	});
 
 	it('reads a $-named field of an item as a field, not an operator', () => {

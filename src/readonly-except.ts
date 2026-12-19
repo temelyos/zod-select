@@ -68,6 +68,9 @@ export class ReadonlyPathError extends TypeError {
 	}
 }
 
+/** The select of each item of a list, by the list's select. */
+const itemSelects = new WeakMap<object, PlainSelect>();
+
 /** The target of each view handed out, so a view written into a value is written as what it views. */
 const targets = new WeakMap<object, object>();
 
@@ -111,7 +114,8 @@ export function isPathSelected(select: PlainSelect, path: string): boolean {
 		const next = selectAt(node, segment);
 
 		if (next !== undefined) node = next;
-		else if (!/^\d+$/.test(segment) && !segment.startsWith('$')) return false;
+		else if (/^\d+$/.test(segment) || segment.startsWith('$')) node = itemsSelect(node);
+		else return false;
 	}
 
 	return node === true;
@@ -128,6 +132,20 @@ function isSelecting(select: PlainSelect | undefined): boolean {
 	return select === true || (typeof select === 'object' && Object.keys(select).some(key => isSelecting(selectAt(select, key))));
 }
 
+/** What a list's select selects of each item: all of it given operators alone, else its keys but the operators. */
+function itemsSelect(select: PlainSelect | undefined): PlainSelect | undefined {
+	if (typeof select !== 'object') return select;
+
+	let items = itemSelects.get(select);
+
+	if (items === undefined) {
+		items = isOperatorsOnly(select) ? true : Object.fromEntries(Object.entries(select).filter(([key]) => !isListOperator(key)));
+		itemSelects.set(select, items);
+	}
+
+	return items;
+}
+
 function objectHandler(select: PlainSelect | undefined, path: string, isArray: boolean): ProxyHandler<object> {
 	// An array's select is its elements': each element is read by it, and the array itself takes a write only selected whole.
 	const isIndex = (key: string | symbol): key is string => typeof key === 'string' && /^\d+$/.test(key);
@@ -135,7 +153,7 @@ function objectHandler(select: PlainSelect | undefined, path: string, isArray: b
 		if (select === true) return true;
 		if (typeof key === 'symbol') return undefined;
 
-		return isArray ? (isIndex(key) ? select : undefined) : selectAt(select, key);
+		return isArray ? (isIndex(key) ? itemsSelect(select) : undefined) : selectAt(select, key);
 	};
 	const isWritable = (key: string | symbol): boolean => (select === true || (!isArray && selectOf(key) === true));
 	const refuse = (key: string | symbol): never => {
@@ -187,11 +205,9 @@ export function readonlyExcept<T extends object, const TSelect extends SelectOf<
  */
 function selectAt(select: PlainSelect | undefined, key: string): PlainSelect | undefined {
 	if (select === true) return true;
-	if (typeof select !== 'object' || !Object.hasOwn(select, key) || isListOperator(key)) return undefined;
+	if (typeof select !== 'object' || !Object.hasOwn(select, key)) return undefined;
 
 	const value = select[key];
-
-	if (isOperatorsOnly(value)) return true;
 
 	return value === true || typeof value === 'object' ? value : undefined;
 }

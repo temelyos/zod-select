@@ -49,7 +49,7 @@ export function isZodDefault(obj: unknown): obj is ZodDefault<ZodType> {
 	return isZodType(obj) && (obj.def.type === 'default');
 }
 
-export function isZodLazy(obj: unknown): obj is ZodLazy {
+export function isZodLazy(obj: unknown): obj is ZodLazy<ZodType> {
 	return isZodType(obj) && (obj.def.type === 'lazy');
 }
 
