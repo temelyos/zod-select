@@ -377,6 +377,14 @@ describe('.stripSelect()', () => {
 		assert.throws(() => stripSelect({ added: userSchema, schema: userSchema, select, value: user }), /operators/);
 	});
 
+	it('reads a list\'s operators beside fields selected false as selecting none of its items\' fields', () => {
+		const added = { orders: { total: true } } as const;
+		const expected = { ...user, orders: user.orders.map(({ number }) => ({ number })) };
+
+		assert.deepStrictEqual(stripSelect({ added, schema: userSchema, select: { orders: { $slice: 5, total: false } }, value: user }), expected);
+		assert.deepStrictEqual(stripSelect({ added, schema: userSchema, select: { orders: { $slice: 5, total: undefined } }, value: user }), expected);
+	});
+
 	it('reads a list\'s operators alone in one select of several as its items whole', () => {
 		const value = stripSelect({
 			added: { orders: { total: true } },

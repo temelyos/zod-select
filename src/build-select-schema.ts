@@ -18,9 +18,9 @@ type Clause = ZodOptional<ZodBoolean> | ZodOptional<ZodUnion<readonly [ZodBoolea
 
 /**
  * What a list's items are, as its select reads them: custom values a select can't see into, lists or tuples, objects
- * or records, unknown values, or other values.
+ * with a function field, other objects or records, unknown values, or other values.
  */
-type ListKind = 'customs' | 'lists' | 'objects' | 'unknowns' | 'values';
+type ListKind = 'customs' | 'lists' | 'methods' | 'objects' | 'unknowns' | 'values';
 
 /** A list's select: its items' fields and its operators, or for a list of lists, its items' fields or its operators. */
 type ListSelect = ZodObject | ZodUnion<readonly [ZodType, ZodObject]>;
@@ -32,7 +32,7 @@ const listClauses = new WeakMap<ZodType, Clause | ZodLazy<Clause>>();
 const listKinds = new WeakMap<ZodType, ListKind>();
 
 /** Which kind a union's items are, by its members': the first of these that any member is. */
-const LIST_KINDS: readonly ListKind[] = ['objects', 'lists', 'customs', 'unknowns', 'values'];
+const LIST_KINDS: readonly ListKind[] = ['objects', 'methods', 'lists', 'customs', 'unknowns', 'values'];
 
 /** An order: ascending or descending. */
 const listOrder = z.literal([-1, 1]);
@@ -46,7 +46,7 @@ const pathSort = z
 	.record(z.string().regex(/^[^$.][^.]*(?:\.[^$.][^.]*)*$/), listOrder)
 	.refine(sort => Object.keys(sort).length > 0);
 
-/** The operators of a list of custom values, whose fields a select can't see: either order. */
+/** The operators of a list of custom values or of objects with a function field, which the types can't tell apart: either order. */
 const customListOperators = {
 	$filter: z.unknown().optional(),
 	$slice: listSlice,
@@ -211,8 +211,8 @@ function listClause(item: Clause, kind: ListKind): Clause {
 
 	if (itemSelect === undefined) {
 		select = z.strictObject((kind === 'customs') ? customListOperators : valueListOperators);
-	} else if ((kind === 'objects') && isZodObject(itemSelect)) {
-		select = itemSelect.extend(objectListOperators);
+	} else if (((kind === 'objects') || (kind === 'methods')) && isZodObject(itemSelect)) {
+		select = itemSelect.extend((kind === 'methods') ? customListOperators : objectListOperators);
 	} else if (((kind === 'objects') || (kind === 'unknowns')) && isZodRecord(itemSelect)) {
 		const { keyType, valueType } = itemSelect.def;
 
@@ -257,6 +257,10 @@ function listKind(element: ZodType): ListKind {
 
 	if (isZodArray(inner) || (inner.def.type === 'tuple')) {
 		return 'lists';
+	}
+
+	if (isZodObject(inner) && Object.values(inner.shape).some(field => getInnerType(field).def.type === 'function')) {
+		return 'methods';
 	}
 
 	if (['intersection', 'object', 'record'].includes(inner.def.type)) {

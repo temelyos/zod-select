@@ -131,10 +131,12 @@ describe('isPathSelected()', () => {
 		assert.equal(selectsOverlap({ $type: true }, { $type: true }), true);
 	});
 
-	it('should read a list\'s operators alone as selecting its items whole, at an index or not', () => {
+	it('should read a list\'s operators alone as selecting its items whole only past an index', () => {
 		assert.equal(isPathSelected({ lines: { $filter: { amount: 5 } } }, 'lines.0.amount'), true);
-		assert.equal(isPathSelected({ lines: { $slice: 5 } }, 'lines.amount'), true);
+		assert.equal(isPathSelected({ lines: { $slice: 5 } }, 'lines.$[].amount'), true);
 		assert.equal(isPathSelected({ lines: { $filter: { amount: 5 }, item: true } }, 'lines.0.amount'), false);
+		assert.equal(isPathSelected({ o: { $sort: true } }, 'o.secret'), false);
+		assert.equal(isPathSelected({ address: { $slice: 5 } }, 'address.city'), false);
 	});
 });
 

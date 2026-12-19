@@ -2,7 +2,7 @@ import { ZodIntersection, ZodType, ZodUnion } from 'zod';
 
 import { mergeSelectValue, SelectObject, SelectValue } from './select-object.js';
 import { InferMergedType, MultiSelect, ZodSelect } from './select.js';
-import { assertListOperatorsOnLists, isListOperator, isZodArray, isZodLazy, isZodObject, isZodType, isZodUnion, itemFields, unwrapWrapper } from './utilities.js';
+import { assertListOperatorsOnLists, isListOperator, isOperatorsOnly, isZodArray, isZodLazy, isZodObject, isZodType, isZodUnion, itemFields, unwrapWrapper } from './utilities.js';
 
 /** A schema select as plain data, and whether reading it was cut short: at a schema holding itself, or at the limit of the path. */
 interface SchemaSelect {
@@ -131,7 +131,10 @@ function membersSelect(members: readonly ZodType[], path: Set<ZodType>): SchemaS
 	}, { isCut: false, plain: {} });
 }
 
-/** An object select as plain data, what is `false` left out, and a list's operators: they select no field. */
+/**
+ * An object select as plain data, what is `false` left out: nothing where that leaves a list's operators alone, beside
+ * fields it selects none of.
+ */
 function objectSelect(select: object): SelectObject {
 	const plain: SelectObject = {};
 
@@ -143,7 +146,7 @@ function objectSelect(select: object): SelectObject {
 		}
 	}
 
-	return plain;
+	return (isOperatorsOnly(plain) && !isOperatorsOnly(select)) ? {} : plain;
 }
 
 /** What `select` holds for `key`, as its own key only. */

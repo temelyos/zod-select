@@ -109,7 +109,7 @@ export function isPathSelected(select: PlainSelect, path: string): boolean {
 	let node: PlainSelect | undefined = select;
 
 	for (const segment of path.split('.')) {
-		if (node === true || itemsSelect(node) === true) return true;
+		if (node === true) return true;
 		if (typeof node !== 'object') return false;
 
 		const next = selectAt(node, segment);
