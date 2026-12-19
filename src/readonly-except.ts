@@ -1,5 +1,5 @@
 import { type ListOperators } from './refine-schema.js';
-import { assertListOperatorsOnLists, isKeyed, isListOperator, isOperatorsOnly } from './utilities.js';
+import { assertListOperatorsOnList, isKeyed, isListOperator, isOperatorsOnly } from './utilities.js';
 
 /** The keys `T` declares, its index signature left out. */
 type DeclaredKeys<T> = keyof { [K in keyof T as string extends K ? never : number extends K ? never : symbol extends K ? never : K]: 0 };
@@ -36,7 +36,9 @@ type Leaf = ((...args: never[]) => unknown) | bigint | boolean | Date | null | n
  * A list's operators, where every value of `T` is an array of its items: never for a tuple or one array or another. A
  * list of lists takes them or its items' fields, not both.
  */
-type ListOperatorsOf<T> = [T] extends [readonly (infer E)[]] ? E[] extends T ? ListOperators<E> & ItemFieldsRefused<E> : never : never;
+type ListOperatorsOf<T> = [T] extends [readonly (infer E)[]]
+	? E[] extends T ? ListOperators<E> & ItemFieldsRefused<E> : never
+	: never;
 
 /** The keys of a list's operators. */
 type OperatorKey = keyof ListOperators<unknown>;
@@ -173,6 +175,10 @@ function objectHandler(select: PlainSelect | undefined, path: string, isArray: b
 	const read = (target: object, key: string | symbol, value: unknown): unknown => {
 		const descriptor = Reflect.getOwnPropertyDescriptor(target, key);
 
+		if (!isArray && isKeyed(select) && typeof key === 'string' && Object.hasOwn(select, key)) {
+			assertListOperatorsOnList(value, select[key], pathOf(path, key));
+		}
+
 		// A frozen property must read as itself: anything else breaks the proxy's invariants.
 		if (typeof key === 'symbol' || typeof value === 'function' || (descriptor && !descriptor.configurable && descriptor.writable === false)) return value;
 
@@ -203,10 +209,11 @@ function pathOf(path: string, key: string): string {
  * refuses with a {@link ReadonlyPathError} a write anywhere else: setting, deleting or defining a key, changing an array
  * not selected whole, changing a prototype or freezing, or calling a `Date`'s setter. Reads go through as views, so a
  * view written into a key is written as the value it views. A class instance other than a `Date`, such as a `Map` or a
- * `Buffer`, is handed out as it is, and so is a property frozen in `value`.
+ * `Buffer`, is handed out as it is, and so is a property frozen in `value`. A list's operators given to a value there
+ * and not a list are refused as that value is read.
  */
 export function readonlyExcept<T extends object, const TSelect extends SelectOf<T>>(value: T, select: TSelect): ReadonlyExcept<T, TSelect> {
-	assertListOperatorsOnLists(value, select);
+	assertListOperatorsOnList(value, select, '');
 
 	// `SelectOf<T>` is a `PlainSelect` for every `T`; the compiler can't see it for a `T` not yet known.
 	return viewOf(value, select as PlainSelect, '') as ReadonlyExcept<T, TSelect>;

@@ -285,7 +285,7 @@ const user = createUser({ firstName: true });
 - A schema select names the fields it declares. What it can't pick into is selected whole: a record, a loose object, a tuple, a transform, a union with a member that isn't an object, and a schema where it holds itself.
 - An object that isn't plain data, such as a class instance, is left whole.
 - The value passed in is never changed.
-- `added` can't give a list's operators, nor read a list that `select` gives operators otherwise than `select` does: the read would choose other items. Either throws. So does a list's operator given to a value there that holds no list, naming its path.
+- `added` can't give a list's operators, nor read a list that `select` gives operators unless `select` reads it the same way. Either throws, as does an operator given to a value that holds no list.
 
 Pass `select` as the caller gave it, never the merged select: merged, it names what was added too, so nothing is removed.
 

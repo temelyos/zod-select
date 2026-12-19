@@ -275,6 +275,22 @@ describe('.stripSelect()', () => {
 		assert.deepStrictEqual(stripSelect({ added: { name: true }, schema: treeSchema, select: { children: treeSchema.optional(), label: true }, value: tree }), stripped);
 	});
 
+	it('should read a schema select whose fields share a schema once, not once for each path to it', () => {
+		const started = performance.now();
+		let shared: z.ZodObject = z.object({ name: z.string() });
+
+		for (let depth = 0; depth < 15; depth++) {
+			shared = z.object({ x: shared, y: shared, z: shared });
+		}
+
+		const schema = z.object({ big: shared, id: z.string(), note: z.string() });
+		const value = { big: {}, id: '1', note: 'n' };
+
+		assert.deepStrictEqual(stripSelect({ added: { note: true }, schema, select: { big: shared, id: true }, value }), { big: {}, id: '1' });
+		assert.deepStrictEqual(stripSelect({ added: { big: shared }, schema, select: { id: true }, value }), { id: '1', note: 'n' });
+		assert.ok(performance.now() - started < 1000);
+	});
+
 	it('should stop at a schema built anew at every level, and at one that only wraps itself', () => {
 		const nest = (): z.ZodType<unknown> => z.lazy(() => z.array(nest()));
 		const wrapped: z.ZodType<unknown> = z.lazy(() => z.array(wrapped));

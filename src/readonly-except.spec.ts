@@ -172,22 +172,24 @@ describe('readonlyExcept()', () => {
 		assert.throws(() => Reflect.set(view.orders[0]!, 'number', '3'), refused('orders.0.number'));
 	});
 
-	it('should refuse a list\'s operators at a value present and not a list, naming its path', () => {
+	it('should refuse, as it is read, a list\'s operators at a value present and not a list, naming its path', () => {
 		const absent: { lines: null | string[] } = { lines: null };
 
+		// @ts-expect-error an operator on the value itself
+		assert.throws(() => readonlyExcept({ secret: 'a' }, { $slice: 1 }), /''/);
 		// @ts-expect-error an operator on an object
-		assert.throws(() => readonlyExcept({ o: { secret: 'a' } }, { o: { $sort: 1 } }), /'o'/);
+		assert.throws(() => readonlyExcept({ o: { secret: 'a' } }, { o: { $sort: 1 } }).o, /'o'/);
 		// @ts-expect-error an operator on an object within a list's item
-		assert.throws(() => readonlyExcept({ lines: [{ o: { secret: 'a' } }] }, { lines: { o: { $slice: 1 } } }), /'lines\.0\.o'/);
-		assert.ok(readonlyExcept(absent, { lines: { $slice: 1 } }));
+		assert.throws(() => readonlyExcept({ lines: [{ o: { secret: 'a' } }] }, { lines: { o: { $slice: 1 } } }).lines[0]!.o, /'lines\.0\.o'/);
+		assert.ok(readonlyExcept(absent, { lines: { $slice: 1 } }).lines === null);
 	});
 
 	it('should refuse a list\'s operators at a string or number, and read a select\'s own keys only', () => {
 		const loose: { [key: string]: unknown } = { n: 5, s: 'a' };
 		const ownProto: { [key: string]: unknown } = JSON.parse('{ "__proto__": { "$slice": 1 } }');
 
-		assert.throws(() => readonlyExcept(loose, { s: { $slice: 1 } }), /'s'/);
-		assert.throws(() => readonlyExcept(loose, { n: { $sort: 1 } }), /'n'/);
+		assert.throws(() => readonlyExcept(loose, { s: { $slice: 1 } }).s, /'s'/);
+		assert.throws(() => readonlyExcept(loose, { n: { $sort: 1 } }).n, /'n'/);
 		assert.ok(readonlyExcept({}, ownProto));
 	});
 
@@ -205,6 +207,50 @@ describe('readonlyExcept()', () => {
 
 		readonlyExcept(tree, select).children[0]!.name = 'renamed';
 		assert.equal(tree.children[0]!.name, 'renamed');
+	});
+
+	it('should read a select only as far as the value is read: built anew at each level, or deeper than the stack', () => {
+		interface Nested { nested?: Nested }
+		interface Tree { children: Tree[], name: string }
+		interface TreeSelect { readonly children: TreeSelect, name: true }
+		type NestedSelect = true | { nested: NestedSelect };
+
+		const fresh = (): TreeSelect => ({
+			get children() {
+				return fresh();
+			},
+			name: true
+		});
+		const tree: Tree = { children: [{ children: [], name: 'leaf' }], name: 'root' };
+		let deep: NestedSelect = true;
+
+		for (let depth = 0; depth < 20_000; depth++) {
+			deep = { nested: deep };
+		}
+
+		readonlyExcept(tree, fresh()).children[0]!.name = 'renamed';
+		assert.equal(tree.children[0]!.name, 'renamed');
+		assert.ok(readonlyExcept<Nested, NestedSelect>({ nested: { nested: {} } }, deep));
+	});
+
+	it('should take a list\'s operators in a select that holds itself over a value that holds itself', () => {
+		interface Linked { items: number[], readonly next: Linked }
+		interface LinkedSelect { items: { $sort: 1 }, readonly next: LinkedSelect }
+
+		const linked: Linked = {
+			items: [3, 1],
+			get next() {
+				return linked;
+			}
+		};
+		const select: LinkedSelect = {
+			items: { $sort: 1 },
+			get next() {
+				return select;
+			}
+		};
+
+		assert.equal(readonlyExcept(linked, select).next.next.items[0], 3);
 	});
 
 	it('should read no item of a list the select gives no operators', () => {

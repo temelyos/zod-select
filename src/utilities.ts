@@ -1,5 +1,13 @@
 import { ZodArray, ZodCatch, ZodDefault, ZodLazy, ZodNonOptional, ZodNullable, ZodObject, ZodOptional, ZodPipe, ZodPrefault, ZodReadonly, ZodRecord, ZodType, ZodUnion, ZodUnknown } from 'zod';
 
+/** Throws where `select` gives a list's operators to `value`, there and not a list, naming its dotted `path`. */
+export function assertListOperatorsOnList(value: unknown, select: unknown, path: string): void {
+	if ((value !== null) && (value !== undefined) && !Array.isArray(value) && isKeyed(select)
+		&& LIST_OPERATORS.some(key => Object.hasOwn(select, key))) {
+		throw new Error(`A list's operators are given to '${path}', which holds no list.`);
+	}
+}
+
 /**
  * Throws where `select` gives a list's operators to a value within `value` that is there and not a list, naming its
  * dotted path: the operators choose a list's items, and nothing else has any. It reads `value` only along the paths
@@ -20,9 +28,7 @@ export function assertListOperatorsOnLists(value: unknown, select: unknown, path
 		return;
 	}
 
-	if (Object.keys(select).some(isListOperator)) {
-		throw new Error(`A list's operators are given to '${path.slice(1)}', which holds no list.`);
-	}
+	assertListOperatorsOnList(value, select, path.slice(1));
 
 	for (const [key, keySelect] of Object.entries(select)) {
 		const keyValue = (isKeyed(value) && Object.hasOwn(value, key)) ? value[key] : undefined;
@@ -56,7 +62,10 @@ const LIST_OPERATORS: readonly string[] = ['$filter', '$slice', '$sort'];
  * Whether `select` gives a list's operators anywhere: at its own keys, or within a field it selects. A schema given as
  * a field's select holds none, and a select reached again within itself is read once.
  */
-export function holdsListOperator(select: unknown, seen = new WeakSet<object>()): select is { readonly [key: string]: unknown } {
+export function holdsListOperator(
+	select: unknown,
+	seen = new WeakSet<object>()
+): select is { readonly [key: string]: unknown } {
 	if (!isKeyed(select) || isZodType(select) || seen.has(select)) {
 		return false;
 	}

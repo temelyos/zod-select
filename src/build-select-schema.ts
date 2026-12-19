@@ -209,18 +209,17 @@ function listClause(item: Clause, kind: ListKind): Clause {
 	let select: ListSelect;
 
 	if (itemSelect === undefined) {
-		select = z.strictObject((kind === 'customs') ? customListOperators : valueListOperators);
+		select = operatorsGiven((kind === 'customs') ? customListOperators : valueListOperators);
 	} else if (((kind === 'objects') || (kind === 'methods')) && isZodObject(itemSelect)) {
 		select = itemSelect.extend((kind === 'methods') ? customListOperators : objectListOperators);
 	} else if (((kind === 'objects') || (kind === 'unknowns')) && isZodRecord(itemSelect)) {
-		const { keyType, valueType } = itemSelect.def;
-
 		select = z
 			.strictObject((kind === 'unknowns') ? valueListOperators : objectListOperators)
-			.catchall(valueType)
-			.refine(value => Object.keys(value).every(key => isListOperator(key) || z.safeParse(keyType, key).success));
+			.catchall(itemSelect.def.valueType)
+			.refine(value => itemSelect.safeParse(Object.fromEntries(Object.entries(value).filter(([key]) => !isListOperator(key))))
+				.success);
 	} else {
-		select = z.union([itemSelect, z.strictObject(valueListOperators)]);
+		select = z.union([itemSelect, operatorsGiven(valueListOperators)]);
 	}
 
 	listKinds.set(select, kind);
@@ -279,7 +278,6 @@ function mergeClauses(clauses: Clause[], isListKept: boolean): Clause {
 		return (select === undefined) ? undefined : listKinds.get(select);
 	}));
 	const kind = (isListKept && (kinds.size === 1)) ? [...kinds][0] : undefined;
-	const isList = kind !== undefined;
 	let isStrict = false;
 
 	for (const clause of clauses) {
@@ -287,7 +285,7 @@ function mergeClauses(clauses: Clause[], isListKept: boolean): Clause {
 			const obj = getInnerType(clause.def.innerType.def.options[1]) as ZodObject;
 
 			for (const key in obj.shape) {
-				if (isList || !listKinds.has(obj) || !isListOperator(key)) {
+				if ((kind !== undefined) || !listKinds.has(obj) || !isListOperator(key)) {
 					(keySelects[key] ??= []).push(obj.shape[key]);
 				}
 			}
@@ -312,7 +310,7 @@ function mergeClauses(clauses: Clause[], isListKept: boolean): Clause {
 		result = result.strict();
 	}
 
-	if (isList) {
+	if (kind !== undefined) {
 		listKinds.set(result, kind);
 	} else if (!isStrict) {
 		result = result.extend(refusedListOperators);
@@ -348,6 +346,11 @@ function mergeSelects(selects: (Clause | ZodLazy<Clause>)[], isListKept: boolean
 	}
 
 	return mergeClauses(selects as Clause[], isListKept);
+}
+
+/** A list's operators `operators`, one of them given at least. */
+function operatorsGiven(operators: typeof customListOperators | typeof valueListOperators): ZodObject {
+	return z.strictObject(operators).refine(given => Object.keys(given).length > 0);
 }
 
 /** A select, through every lazy one. */

@@ -149,11 +149,6 @@ function own(select: SelectObject, key: string): SelectValue | undefined {
 	return Object.hasOwn(select, key) ? select[key] : undefined;
 }
 
-/** A select, or a list of them merged, as plain data: everything for none, and for the model itself. */
-function plainSelect(select: unknown, schema: ZodType): SelectValue {
-	return plainSelects(select, schema).reduce<SelectValue>(mergeSelectValue, {});
-}
-
 /** A select, or each of a list of them, as plain data: everything for none, and for the model itself. */
 function plainSelects(select: unknown, schema: ZodType): SelectValue[] {
 	if (select === undefined) {
@@ -170,7 +165,8 @@ function readOf(select: SelectValue): SelectValue {
 		return true;
 	}
 
-	return Object.fromEntries(Object.entries(select).flatMap(([key, value]) => (isListOperator(key) ? [] : [[key, readOf(value)]])));
+	return Object.fromEntries(Object.entries(select)
+		.flatMap(([key, value]) => (isListOperator(key) ? [] : [[key, readOf(value)]])));
 }
 
 /**
@@ -178,7 +174,7 @@ function readOf(select: SelectValue): SelectValue {
  * whole: whole, or by fields where one gives operators alone.
  */
 function readsOperatedListOtherwise(added: SelectValue, kept: readonly SelectValue[]): boolean {
-	if (kept.includes(true)) {
+	if ((kept.length === 0) || kept.includes(true)) {
 		return false;
 	}
 
@@ -279,8 +275,9 @@ function strip(value: unknown, added: SelectValue, kept: SelectValue): unknown {
 export function stripSelect<T extends ZodType<object> | ZodUnion, TSelect extends MultiSelect<T> = undefined>(
 	{ added, schema, select, value }: StripSelectOptions<T, TSelect>
 ): InferMergedType<T, TSelect> {
-	const addedSelect = plainSelect(added, schema);
+	const addedSelect = plainSelects(added, schema).reduce(mergeSelectValue, {});
 	const kept = plainSelects(select, schema);
+	const isOperated = kept.some(part => holdsListOperator(part));
 
 	for (const part of [select].flat()) {
 		if (!isZodType(part)) {
@@ -288,12 +285,14 @@ export function stripSelect<T extends ZodType<object> | ZodUnion, TSelect extend
 		}
 	}
 
-	if (holdsListOperator(addedSelect) || readsOperatedListOtherwise(addedSelect, kept)) {
+	if (holdsListOperator(addedSelect) || (isOperated && readsOperatedListOtherwise(addedSelect, kept))) {
 		throw new Error('A select added to another can\'t give a list\'s operators, nor read a list the select gives them '
 			+ 'otherwise than it does: the read would choose other items than the select does.');
 	}
 
-	return strip(value, addedSelect, kept.map(readOf).reduce(mergeSelectValue, {})) as InferMergedType<T, TSelect>;
+	const keptSelect = (isOperated ? kept.map(readOf) : kept).reduce(mergeSelectValue, {});
+
+	return strip(value, addedSelect, keptSelect) as InferMergedType<T, TSelect>;
 }
 
 /** The schema select of a field or a select of its own, where a type holding no value is whole: what is there is kept. */
