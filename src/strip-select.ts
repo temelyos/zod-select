@@ -121,12 +121,12 @@ function membersSelect(members: readonly ZodType[], path: Set<ZodType>): SchemaS
 	}, { isCut: false, plain: {} });
 }
 
-/** An object select as plain data, what is `false` left out. */
+/** An object select as plain data, what is `false` left out, and a list's operators: they select no field. */
 function objectSelect(select: object): SelectObject {
 	const plain: SelectObject = {};
 
 	for (const [key, value] of Object.entries(select)) {
-		const field = fieldSelect(value);
+		const field = key.startsWith('$') ? undefined : fieldSelect(value);
 
 		if (field !== undefined) {
 			plain[key] = field;

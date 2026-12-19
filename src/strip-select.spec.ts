@@ -359,3 +359,16 @@ describe('.stripSelect()', () => {
 		assert.deepStrictEqual(value, user);
 	});
 });
+
+describe('stripSelect() with list operators', () => {
+	it('reads a list\'s operators as no fields of its items', () => {
+		const value = stripSelect({
+			added: { orders: { $filter: { total: { $in: [10] } }, total: true } },
+			schema: userSchema,
+			select: [{ name: true, orders: true }, { orders: { $filter: { total: { $in: [25] } }, number: true } }],
+			value: user
+		});
+
+		assert.deepStrictEqual(value, user);
+	});
+});

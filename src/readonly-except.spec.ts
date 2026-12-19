@@ -70,6 +70,11 @@ describe('selectsOverlap()', () => {
 		assert.equal(selectsOverlap({ constructor: { name: true } }, { team: true }), false);
 		assert.equal(selectsOverlap({ constructor: { name: true } }, { constructor: true }), true);
 	});
+
+	it('should take a list\'s operators as selecting no field', () => {
+		assert.equal(selectsOverlap({ lines: { $filter: { done: true }, amount: true } }, { lines: { $filter: { done: true }, item: true } }), false);
+		assert.equal(selectsOverlap(true, { lines: { $filter: { done: true } } }), false);
+	});
 });
 
 describe('isPathSelected()', () => {
@@ -105,6 +110,10 @@ describe('isPathSelected()', () => {
 	it('should read only a select\'s own keys', () => {
 		assert.equal(isPathSelected({ address: true }, '__proto__.__proto__.x'), false);
 		assert.equal(isPathSelected({ address: true }, 'constructor.name'), false);
+	});
+
+	it('should read a list\'s operators as no keys of the select', () => {
+		assert.equal(isPathSelected({ lines: { $filter: { amount: true } } }, 'lines.$filter.amount'), false);
 	});
 });
 

@@ -179,10 +179,13 @@ export function readonlyExcept<T extends object, const TSelect extends SelectOf<
 	return viewOf(value, select as PlainSelect, '') as ReadonlyExcept<T, TSelect>;
 }
 
-/** The select `select` gives `key`: of its own keys only, so a key named as an `Object.prototype` member selects nothing. */
+/**
+ * The select `select` gives `key`: of its own keys only, so a key named as an `Object.prototype` member selects nothing,
+ * and none of a list's operators, its `$` keys.
+ */
 function selectAt(select: PlainSelect | undefined, key: string): PlainSelect | undefined {
 	if (select === true) return true;
-	if (typeof select !== 'object' || !Object.hasOwn(select, key)) return undefined;
+	if (typeof select !== 'object' || !Object.hasOwn(select, key) || key.startsWith('$')) return undefined;
 
 	const value = select[key];
 
