@@ -2,7 +2,7 @@ import { strict as assert } from 'assert';
 import { describe, it } from 'node:test';
 import { z } from 'zod';
 
-import { type SelectOf } from './readonly-except.js';
+import { type ReadonlyExcept, type SelectOf } from './readonly-except.js';
 import { type ListFilter, type RefinedValue, refineSchema } from './refine-schema.js';
 import { type InferType, type ZodSelect } from './select.js';
 import { type IsEqual } from './types.js';
@@ -22,10 +22,12 @@ const schema = z.object({
 	count: z.number(),
 	dates: z.array(z.date()),
 	flag: z.boolean(),
+	fnRec: z.array(z.record(z.string(), z.custom<() => void>())),
 	groups: z.array(z.object({ lines: z.array(line) })),
 	lazyLines: z.lazy(() => z.array(line)),
 	lines: z.array(line),
 	listOrTitle: z.union([z.array(line), z.string()]),
+	lists: z.array(z.array(line)),
 	maybeLines: z.union([z.array(line), z.null()]),
 	nested: z.object({ lines: z.array(line) }),
 	nullableLines: z.array(line).nullable(),
@@ -297,6 +299,27 @@ describe('list operators, as types', () => {
 		assert.ok(((select: SelectOf<Value>) => select)({ lines: { $sorted: 1, name: true } }));
 		// @ts-expect-error a misspelt field beside operators
 		assert.ok(((select: SelectOf<Value>) => select)({ lines: { $slice: 1, nmae: true } }));
+		// @ts-expect-error a field beside the operators of a list of lists
+		assert.ok(((select: SelectOf<Value>) => select)({ lists: { $slice: 1, name: true } }));
+		// @ts-expect-error a list of lists sorted by paths
+		assert.ok(((select: SelectOf<Value>) => select)({ lists: { $sort: { name: 1 } } }));
+	});
+
+	it('are taken by SelectOf on a list of lists alone, or its items\' fields alone', () => {
+		assert.ok(((select: SelectOf<Value>) => select)({ lists: { $slice: 1, $sort: -1 } }));
+		assert.ok(((select: SelectOf<Value>) => select)({ lists: { name: true } }));
+	});
+
+	it('are no key of a list\'s items to read or write', () => {
+		type RecordItem = ReadonlyExcept<Value['recItems'], { $slice: 1 }>[number];
+		const isNoKey: IsEqual<keyof { [K in keyof RecordItem as string extends K ? never : K]: 0 }, never> = true;
+		const write = (item: ReadonlyExcept<Value['fnRec'], { $filter: true }>[number]) => {
+			// @ts-expect-error $filter is no key of the items written
+			item.$filter = () => undefined;
+		};
+
+		assert.ok(isNoKey);
+		assert.ok(write);
 	});
 
 	it('read a list as the items the fields beside them pick, or whole alone, as an array with no $ key', () => {

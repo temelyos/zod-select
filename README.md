@@ -307,6 +307,7 @@ customer.address.city = 'Paris';    // type error, and throws ReadonlyPathError:
 - A key selected `true` is writable all the way down: it can be replaced, written within, deleted or defined.
 - A key selected by the keys within it is itself read-only, and writable only where those keys select. A key selected `false`, or left out, isn't selected.
 - A select of an array is a select of each element. `{ lines: { amount: true } }` lets each line's `amount` be written, but adding, removing or reordering lines needs `lines: true`.
+- A list's operators grant no write: `{ lines: { $slice: 5 } }` makes nothing writable, and beside fields only the fields are. `selectsOverlap` reads operators alone as the items whole.
 - The select is checked against the value's type, so a misspelled key doesn't compile.
 - What the select doesn't name reads as stored, through read-only views: a write through one, through its property descriptor, a change of its prototype or a freeze is refused. A `Date` it doesn't name reads as itself, and its setters throw.
 - A view written into a selected key is written as the value it views, so the value never holds a view.

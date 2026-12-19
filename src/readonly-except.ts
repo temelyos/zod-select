@@ -13,17 +13,36 @@ type DeepReadonlyOf<T> =
 			: T extends ReadonlySet<infer V> ? ReadonlySet<DeepReadonly<V>>
 				: { readonly [K in keyof T]: DeepReadonly<T[K]> };
 
-/** The keys of `T`'s index signature that `TSelect` names, none for a `T` without one. */
+/** The keys of `T`'s index signature that `TSelect` names, a list's operators not among them, none for a `T` without one. */
 type IndexSelected<T, TSelect> = string extends keyof T
-	? { -readonly [K in Exclude<WholeKeys<TSelect>, DeclaredKeys<T>>]: T[string & keyof T] }
-	& { readonly [K in Exclude<keyof TSelect, DeclaredKeys<T> | WholeKeys<TSelect>>]: ReadonlyExcept<T[string & keyof T], TSelect[K]> }
+	? { -readonly [K in Exclude<WholeKeys<TSelect>, DeclaredKeys<T> | OperatorKey>]: T[string & keyof T] }
+	& {
+		readonly [K in Exclude<keyof TSelect, DeclaredKeys<T> | OperatorKey | WholeKeys<TSelect>>]:
+		ReadonlyExcept<T[string & keyof T], TSelect[K]>
+	}
+	: unknown;
+
+/** The fields of the items of a list of lists, `TList` an item of it, refused: nothing for a list of anything else. */
+type ItemFieldsRefused<TList> = TList extends readonly unknown[]
+	? Extract<SelectOfValue<TList>, object> extends infer S
+		? [S] extends [never] ? unknown : { readonly [K in Exclude<keyof S, OperatorKey>]?: never }
+		: unknown
 	: unknown;
 
 /** What has no keys to be read-only, or whose setters the types can't take away. */
 type Leaf = ((...args: never[]) => unknown) | bigint | boolean | Date | null | number | string | symbol | undefined;
 
-/** A list's operators, where every value of `T` is an array of its items: never for a tuple or one array or another. */
-type ListOperatorsOf<T> = [T] extends [readonly (infer E)[]] ? E[] extends T ? ListOperators<E> : never : never;
+/**
+ * A list's operators, where every value of `T` is an array of its items: never for a tuple or one array or another. A
+ * list of lists takes them or its items' fields, not both.
+ */
+type ListOperatorsOf<T> = [T] extends [readonly (infer E)[]] ? E[] extends T ? ListOperators<E> & ItemFieldsRefused<E> : never : never;
+
+/** The keys of a list's operators. */
+type OperatorKey = keyof ListOperators<unknown>;
+
+/** A select `TSelect` of a list's items, with no operators beside it. */
+type OperatorsRefused<TSelect> = TSelect extends object ? TSelect & { readonly [K in OperatorKey]?: never } : TSelect;
 
 /**
  * A select as plain data, as a simple `ZodSelect` (`ZodSelect<T, true>`) gives it: each key selected whole (`true`),
@@ -61,7 +80,7 @@ export type SelectOf<T> = unknown extends T ? PlainSelect : ListOperatorsOf<T> |
 
 type SelectOfValue<T> =
 	T extends Leaf ? boolean
-		: T extends readonly (infer E)[] ? SelectOf<E>
+		: T extends readonly (infer E)[] ? E extends readonly unknown[] ? OperatorsRefused<SelectOfValue<E>> : SelectOf<E>
 			: boolean | { readonly [K in keyof T]?: SelectOf<Exclude<T[K], null | undefined>> };
 
 /** The keys `TSelect` selects whole. */
