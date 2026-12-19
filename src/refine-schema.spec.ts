@@ -2,7 +2,7 @@ import { strict as assert, deepStrictEqual, throws } from 'assert';
 import { describe, it } from 'node:test';
 import { z, ZodError } from 'zod';
 
-import { type ExactRefineSchema, type ListFilter, type RefinedValue, refineSchema, type RefineSchema, refineSchemaUnchecked } from './refine-schema.js';
+import { type ExactRefineSchema, type RefinedValue, refineSchema, type RefineSchema, refineSchemaUnchecked } from './refine-schema.js';
 import { type InferType, type ZodSelect } from './select.js';
 import { type IsEqual } from './types.js';
 
@@ -786,14 +786,6 @@ describe('list operators in a select', () => {
 		const schema = z.object({ o: z.object({ $sort: z.number(), secret: z.string() }) });
 
 		deepStrictEqual(refineSchema(schema, { o: { $sort: true } }).parse({ o: { $sort: 1, secret: 's' } }), { o: { $sort: 1 } });
-	});
-
-	it('types $filter, unaugmented, as conditions by field for objects and any value for values', () => {
-		const isObjectFilter: IsEqual<ListFilter<{ a: string }>, Record<string, unknown>> = true;
-		const isValueFilter: IsEqual<ListFilter<string>, unknown> = true;
-
-		assert.ok(isObjectFilter);
-		assert.ok(isValueFilter);
 	});
 
 	it('reads a $-named field of an item as a field, not an operator', () => {

@@ -22,6 +22,9 @@ type IndexSelected<T, TSelect> = string extends keyof T
 /** What has no keys to be read-only, or whose setters the types can't take away. */
 type Leaf = ((...args: never[]) => unknown) | bigint | boolean | Date | null | number | string | symbol | undefined;
 
+/** A list's operators, where every value of `T` is an array of its items: never for a tuple or one array or another. */
+type ListOperatorsOf<T> = [T] extends [readonly (infer E)[]] ? E[] extends T ? ListOperators<E> : never : never;
+
 /**
  * A select as plain data, as a simple `ZodSelect` (`ZodSelect<T, true>`) gives it: each key selected whole (`true`),
  * by the keys within it, or not at all (`false`, or absent), with a list's operators beside them.
@@ -50,12 +53,15 @@ type SelectedWhole<T, TSelect> = { -readonly [K in keyof T as K extends WholeKey
 /** The other keys of `T`: read-only, and writable within only where `TSelect` selects keys within them. */
 type SelectedWithin<T, TSelect> = { readonly [K in keyof T as K extends WholeKeys<TSelect> ? never : K]: K extends keyof TSelect ? ReadonlyExcept<T[K], TSelect[K]> : DeepReadonly<T[K]> };
 
-/** The selects of a `T`: of its keys, at any depth, each key's of each element of an array it holds. */
-export type SelectOf<T> = unknown extends T ? PlainSelect : SelectOfValue<T>;
+/**
+ * The selects of a `T`: of its keys, at any depth, each key's of each element of an array it holds, and a list's
+ * operators where every value of `T` is one list, not a tuple.
+ */
+export type SelectOf<T> = unknown extends T ? PlainSelect : ListOperatorsOf<T> | SelectOfValue<T>;
 
 type SelectOfValue<T> =
 	T extends Leaf ? boolean
-		: T extends readonly (infer E)[] ? ListOperators<E> | SelectOf<E>
+		: T extends readonly (infer E)[] ? SelectOf<E>
 			: boolean | { readonly [K in keyof T]?: SelectOf<Exclude<T[K], null | undefined>> };
 
 /** The keys `TSelect` selects whole. */
