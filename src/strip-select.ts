@@ -169,8 +169,11 @@ function plainSelects(select: unknown, schema: ZodType): SelectValue[] {
 		.flatMap(part => ((part === schema) ? true : fieldSelect(part)) ?? []);
 }
 
-/** Whether `added` reads whole a list that the selects `kept` give operators, where none of them reads it whole. */
-function readsOperatedListWhole(added: SelectValue, kept: readonly SelectValue[]): boolean {
+/**
+ * Whether `added` reads a list that the selects `kept` give operators other than they do, where none of them reads it
+ * whole: whole, or by fields where one gives operators alone.
+ */
+function readsOperatedListOtherwise(added: SelectValue, kept: readonly SelectValue[]): boolean {
 	if (kept.includes(true)) {
 		return false;
 	}
@@ -179,7 +182,11 @@ function readsOperatedListWhole(added: SelectValue, kept: readonly SelectValue[]
 		return kept.some(holdsListOperator);
 	}
 
-	return Object.entries(added).some(([key, value]) => readsOperatedListWhole(value, keptAtKey(kept, key)));
+	if (kept.some(isOperatorsOnly)) {
+		return true;
+	}
+
+	return Object.entries(added).some(([key, value]) => readsOperatedListOtherwise(value, keptAtKey(kept, key)));
 }
 
 /**
@@ -282,9 +289,9 @@ export function stripSelect<T extends ZodType<object> | ZodUnion, TSelect extend
 		}
 	}
 
-	if (holdsListOperator(addedSelect) || readsOperatedListWhole(addedSelect, kept)) {
-		throw new Error('A select added to another can\'t give a list\'s operators, nor read whole a list the select gives them: '
-			+ 'the read would choose other items than the select does.');
+	if (holdsListOperator(addedSelect) || readsOperatedListOtherwise(addedSelect, kept)) {
+		throw new Error('A select added to another can\'t give a list\'s operators, nor read a list the select gives them '
+			+ 'otherwise than it does: the read would choose other items than the select does.');
 	}
 
 	return strip(value, addedSelect, kept) as InferMergedType<T, TSelect>;

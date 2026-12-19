@@ -440,13 +440,13 @@ describe('.buildSelectSchema() with list operators', () => {
 	});
 	const select = buildSelectSchema(schema);
 
-	it('accepts $filter, $sort and $slice beside the fields of a list of objects', () => {
+	it('should accept $filter, $sort and $slice beside the fields of a list of objects', () => {
 		const lines = { $filter: { qty: { $gt: 1 } }, $slice: [10, 5], $sort: { 'name': 1, 'qty': -1 }, name: true };
 
 		assert.deepEqual(select.parse({ lazyLines: { $slice: -2, qty: true }, lines }), { lazyLines: { $slice: -2, qty: true }, lines });
 	});
 
-	it('accepts the operators alone on a list of values, $filter any value and $sort an order', () => {
+	it('should accept the operators alone on a list of values, $filter any value and $sort an order', () => {
 		assert.deepEqual(select.parse({ tags: { $filter: 'a', $slice: 3, $sort: -1 } }), { tags: { $filter: 'a', $slice: 3, $sort: -1 } });
 		assert.ok(select.safeParse({ tags: true }).success);
 		assert.ok(select.safeParse({ tags: { $slice: 2 } }).success);
@@ -454,7 +454,7 @@ describe('.buildSelectSchema() with list operators', () => {
 		assert.ok(buildSelectSchema(z.object({ dates: z.array(z.date()) })).safeParse({ dates: { $sort: -1 } }).success);
 	});
 
-	it('refuses an operator on a field that is not a list, and any other $ key', () => {
+	it('should refuse an operator on a field that is not a list, and any other $ key', () => {
 		assert.ok(!select.safeParse({ owner: { $slice: 1 } }).success);
 		assert.ok(!select.safeParse({ owner: { $slice: 1, name: true } }).success);
 		assert.ok(!select.safeParse({ title: { $slice: 1 } }).success);
@@ -462,7 +462,7 @@ describe('.buildSelectSchema() with list operators', () => {
 		assert.ok(!select.safeParse({ tags: { $where: 'x' } }).success);
 	});
 
-	it('refuses a malformed operator', () => {
+	it('should refuse a malformed operator', () => {
 		assert.ok(!select.safeParse({ lines: { $filter: 'a' } }).success);
 		assert.ok(!select.safeParse({ lines: { $sort: { name: 2 } } }).success);
 		assert.ok(!select.safeParse({ tags: { $sort: { name: 1 } } }).success);
@@ -473,7 +473,7 @@ describe('.buildSelectSchema() with list operators', () => {
 		assert.ok(!select.safeParse({ tags: { $slice: [1, 2, 3] } }).success);
 	});
 
-	it('refuses a $sort of no paths, or of a path empty, with an empty segment or starting with $', () => {
+	it('should refuse a $sort of no paths, or of a path empty, with an empty segment or starting with $', () => {
 		assert.ok(!select.safeParse({ lines: { $sort: {} } }).success);
 		assert.ok(!select.safeParse({ lines: { $sort: { '': 1 } } }).success);
 		assert.ok(!select.safeParse({ lines: { $sort: { 'a..b': 1 } } }).success);
@@ -482,7 +482,7 @@ describe('.buildSelectSchema() with list operators', () => {
 		assert.ok(select.safeParse({ lines: { $sort: { 'a.b': 1 } } }).success);
 	});
 
-	it('reads a list of items behind one lazy or more', () => {
+	it('should read a list of items behind one lazy or more', () => {
 		const lists = buildSelectSchema(z.object({
 			items: z.array(z.lazy(() => z.lazy(() => line))),
 			lists: z.array(z.lazy(() => z.array(z.string()))),
@@ -495,7 +495,7 @@ describe('.buildSelectSchema() with list operators', () => {
 		assert.ok(!lists.safeParse({ lists: { $sort: { a: 1 } } }).success);
 	});
 
-	it('accepts the operators on a list that may be null, and refuses them on a field that is one list or another', () => {
+	it('should accept the operators on a list that may be null, and refuses them on a field that is one list or another', () => {
 		const fields = buildSelectSchema(z.object({
 			either: z.union([z.array(line), z.array(z.object({ name: z.string() }))]),
 			nullable: z.union([z.array(line), z.null()])
@@ -505,7 +505,7 @@ describe('.buildSelectSchema() with list operators', () => {
 		assert.ok(!fields.safeParse({ either: { $slice: 1 } }).success);
 	});
 
-	it('takes a list of any values as values, and a list of custom values by either form of $sort', () => {
+	it('should take a list of any values as values, and a list of custom values by either form of $sort', () => {
 		const lists = buildSelectSchema(z.object({ anys: z.array(z.any()), customs: z.array(z.custom<{ a: string }>()) }));
 
 		assert.ok(lists.safeParse({ anys: { $sort: 1 }, customs: { $sort: { a: 1 } } }).success);
@@ -513,7 +513,7 @@ describe('.buildSelectSchema() with list operators', () => {
 		assert.ok(!lists.safeParse({ anys: { $sort: { a: 1 } } }).success);
 	});
 
-	it('accepts the operators beside the keys of a list of records, and refuses an operator name as one of its keys', () => {
+	it('should accept the operators beside the keys of a list of records, and refuses an operator name as one of its keys', () => {
 		const records = buildSelectSchema(z.object({ records: z.array(z.record(z.string(), z.number())), values: z.array(z.unknown()) }));
 
 		assert.ok(records.safeParse({ records: { $slice: 1, $sort: { k: -1 }, k: true } }).success);
@@ -523,7 +523,7 @@ describe('.buildSelectSchema() with list operators', () => {
 		assert.ok(!records.safeParse({ values: { $sort: { a: { b: true } } } }).success);
 	});
 
-	it('takes a list of class instances by either form of $sort', () => {
+	it('should take a list of class instances by either form of $sort', () => {
 		class Id {
 			constructor(readonly hex: string) {}
 		}
@@ -534,7 +534,7 @@ describe('.buildSelectSchema() with list operators', () => {
 		assert.ok(lists.safeParse({ ids: { $sort: { hex: 1 } } }).success);
 	});
 
-	it('takes a list of objects with a function or custom field by either form of $sort', () => {
+	it('should take a list of objects with a function or custom field by either form of $sort', () => {
 		const lists = buildSelectSchema(z.object({
 			customs: z.array(z.object({ name: z.string(), run: z.custom<() => void>() })),
 			tasks: z.array(z.object({ name: z.string(), run: z.function() }))
@@ -544,7 +544,7 @@ describe('.buildSelectSchema() with list operators', () => {
 		assert.ok(lists.safeParse({ tasks: { $slice: 1, $sort: { name: 1 }, name: true } }).success);
 	});
 
-	it('refuses the operators on a tuple and on a field that is a list or an object', () => {
+	it('should refuse the operators on a tuple and on a field that is a list or an object', () => {
 		const fields = buildSelectSchema(z.object({ either: z.union([z.array(line), line]), pair: z.tuple([z.string(), z.number()]) }));
 
 		assert.ok(!fields.safeParse({ pair: { $slice: 1 } }).success);
@@ -552,7 +552,7 @@ describe('.buildSelectSchema() with list operators', () => {
 		assert.ok(fields.safeParse({ either: { name: true } }).success);
 	});
 
-	it('accepts the operators on a list every variant of a union has', () => {
+	it('should accept the operators on a list every variant of a union has', () => {
 		const party = buildSelectSchema(z.union([
 			z.object({ kind: z.literal('a'), lines: z.array(line) }),
 			z.object({ kind: z.literal('b'), lines: z.array(z.object({ name: z.string() })) })
@@ -561,7 +561,7 @@ describe('.buildSelectSchema() with list operators', () => {
 		assert.ok(party.safeParse({ lines: { $slice: 1, name: true } }).success);
 	});
 
-	it('takes a list of lists, of tuples, or of values and lists, as a list of values', () => {
+	it('should take a list of lists, of tuples, or of values and lists, as a list of values', () => {
 		const lists = buildSelectSchema(z.object({
 			mixed: z.array(z.union([z.string(), z.array(line)])),
 			nested: z.array(z.array(line)),
@@ -574,7 +574,7 @@ describe('.buildSelectSchema() with list operators', () => {
 		assert.ok(!lists.safeParse({ mixed: { $sort: { name: 1 } } }).success);
 	});
 
-	it('refuses the operators on a key holding a list of objects in one variant of a union and of values in another', () => {
+	it('should refuse the operators on a key holding a list of objects in one variant of a union and of values in another', () => {
 		const objects = z.object({ kind: z.literal('a'), lines: z.array(line) });
 		const values = z.object({ kind: z.literal('b'), lines: z.array(z.string()) });
 
@@ -584,7 +584,7 @@ describe('.buildSelectSchema() with list operators', () => {
 		}
 	});
 
-	it('refuses the operators on a key a list in one variant of a union and a value in another', () => {
+	it('should refuse the operators on a key a list in one variant of a union and a value in another', () => {
 		const party = buildSelectSchema(z.union([
 			z.object({ kind: z.literal('a'), lines: z.array(line) }),
 			z.object({ kind: z.literal('b'), lines: z.string() })
@@ -594,7 +594,7 @@ describe('.buildSelectSchema() with list operators', () => {
 		assert.ok(party.safeParse({ lines: { name: true } }).success);
 	});
 
-	it('refuses the operators on a key a list in one variant of a union and an object in another', () => {
+	it('should refuse the operators on a key a list in one variant of a union and an object in another', () => {
 		const party = buildSelectSchema(z.union([
 			z.object({ kind: z.literal('a'), lines: z.array(line) }),
 			z.object({ kind: z.literal('b'), lines: line })
@@ -604,7 +604,7 @@ describe('.buildSelectSchema() with list operators', () => {
 		assert.ok(party.safeParse({ lines: { name: true } }).success);
 	});
 
-	it('accepts the operators on a recursive list', () => {
+	it('should accept the operators on a recursive list', () => {
 		interface Node { children: Node[], name: string }
 		const node: ZodType<Node> = z.object({ children: z.lazy(() => z.array(node)), name: z.string() });
 		const nodes = buildSelectSchema(node);
@@ -613,7 +613,7 @@ describe('.buildSelectSchema() with list operators', () => {
 		assert.ok(!nodes.safeParse({ children: { children: { $limit: 1 } } }).success);
 	});
 
-	it('reads a $-named field of an item as a field', () => {
+	it('should read a $-named field of an item as a field', () => {
 		const items = buildSelectSchema(z.object({ items: z.array(z.object({ $type: z.string() })) }));
 
 		assert.ok(items.safeParse({ items: { $slice: 1, $type: true } }).success);

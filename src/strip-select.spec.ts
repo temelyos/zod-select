@@ -359,25 +359,27 @@ describe('.stripSelect()', () => {
 		assert.deepStrictEqual(value, user);
 	});
 
-	it('reads a list\'s operators alone as its items whole', () => {
+	it('should leave a list given operators alone whole where the select added picks nothing in it', () => {
 		const value = stripSelect({
-			added: { orders: { total: true } },
+			added: { email: true },
 			schema: userSchema,
-			select: { name: true, orders: { $filter: { total: { $in: [25] } } } },
+			select: [{ name: true, orders: { $filter: { total: { $in: [25] } } } }, { orders: { $slice: 5 } }],
 			value: user
 		});
+		const { email, ...expected } = user;
 
-		assert.deepStrictEqual(value, user);
+		assert.ok(email);
+		assert.deepStrictEqual(value, expected);
 	});
 
-	it('refuses a select added that reads whole a list the select gives operators', () => {
+	it('should refuse a select added that reads whole a list the select gives operators', () => {
 		const select = { orders: { $slice: 1, number: true } } as const;
 
 		assert.throws(() => stripSelect({ added: { orders: true }, schema: userSchema, select, value: user }), /operators/);
 		assert.throws(() => stripSelect({ added: userSchema, schema: userSchema, select, value: user }), /operators/);
 	});
 
-	it('reads a list\'s operators beside fields selected false as selecting none of its items\' fields', () => {
+	it('should read a list\'s operators beside fields selected false as selecting none of its items\' fields', () => {
 		const added = { orders: { total: true } } as const;
 		const expected = { ...user, orders: user.orders.map(({ number }) => ({ number })) };
 
@@ -385,24 +387,22 @@ describe('.stripSelect()', () => {
 		assert.deepStrictEqual(stripSelect({ added, schema: userSchema, select: { orders: { $slice: 5, total: undefined } }, value: user }), expected);
 	});
 
-	it('reads a list\'s operators alone in one select of several as its items whole', () => {
-		const value = stripSelect({
-			added: { orders: { total: true } },
-			schema: userSchema,
-			select: [{ orders: { $slice: 5 } }, { orders: { number: true } }],
-			value: user
-		});
+	it('should refuse a select added that picks fields of a list the select gives operators alone', () => {
+		const schema = z.object({ items: z.array(z.object({ name: z.string(), sub: z.array(z.object({ a: z.string() })) })) });
+		const value = { items: [{ name: 'n', sub: [{ a: 'a' }] }] };
 
-		assert.deepStrictEqual(value, user);
+		assert.throws(() => stripSelect({ added: { items: { name: true } }, schema, select: { items: { $slice: 1 } }, value }), /operators/);
+		assert.throws(() => stripSelect({ added: { items: { sub: { a: true } } }, schema, select: { items: { sub: { $slice: 1 } } }, value }), /operators/);
+		assert.throws(() => stripSelect({ added: { items: { sub: true } }, schema, select: [{ items: { $slice: 1 } }, { items: { name: true } }], value }), /operators/);
 	});
 
-	it('refuses a list\'s operators in the select added', () => {
+	it('should refuse a list\'s operators in the select added', () => {
 		const added = { orders: { $sort: { total: 1 }, total: true } } as const;
 
 		assert.throws(() => stripSelect({ added, schema: userSchema, select: { name: true }, value: user }), /operators/);
 	});
 
-	it('refuses a list\'s operators at a value present and not a list, naming its path', () => {
+	it('should refuse a list\'s operators at a value present and not a list, naming its path', () => {
 		const schema = z.object({ o: z.object({ secret: z.string() }), tags: z.array(z.string()).nullable() });
 		const value = { o: { secret: 'a' }, tags: null };
 
@@ -412,7 +412,7 @@ describe('.stripSelect()', () => {
 		assert.deepStrictEqual(stripSelect({ added: { o: true }, schema, select: { tags: { $slice: 1 } }, value }), { tags: null });
 	});
 
-	it('reads a $-named field other than a list\'s operators as a field', () => {
+	it('should read a $-named field other than a list\'s operators as a field', () => {
 		const schema = z.object({ $type: z.string(), name: z.string(), note: z.string() });
 		const value = { $type: 't', name: 'n', note: 'o' };
 

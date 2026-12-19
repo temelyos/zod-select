@@ -2,7 +2,8 @@ import { ZodArray, ZodCatch, ZodDefault, ZodLazy, ZodNonOptional, ZodNullable, Z
 
 /**
  * Throws where `select` gives a list's operators to a value within `value` that is there and not a list, naming its
- * dotted path: the operators choose a list's items, and nothing else has any.
+ * dotted path: the operators choose a list's items, and nothing else has any. It walks every item of a list read by
+ * fields.
  */
 export function assertListOperatorsOnLists(value: unknown, select: unknown, path = ''): void {
 	if (!isKeyed(value) || !isKeyed(select)) {
@@ -12,14 +13,14 @@ export function assertListOperatorsOnLists(value: unknown, select: unknown, path
 	if (Array.isArray(value)) {
 		const fields = itemFields(select);
 
-		if (fields !== true) {
+		if (Object.keys(fields).length > 0) {
 			value.forEach((element: unknown, index) => assertListOperatorsOnLists(element, fields, `${path}.${index}`));
 		}
 
 		return;
 	}
 
-	if (Object.keys(select).some(key => isListOperator(key))) {
+	if (Object.keys(select).some(isListOperator)) {
 		throw new Error(`A list's operators are given to '${path.slice(1)}', which holds no list.`);
 	}
 
@@ -67,7 +68,7 @@ export function isOperatorsOnly(select: unknown): boolean {
 
 	const keys = Object.keys(select);
 
-	return (keys.length > 0) && keys.every(key => isListOperator(key));
+	return (keys.length > 0) && keys.every(isListOperator);
 }
 
 export function isZodArray(obj: unknown): obj is ZodArray<ZodType> {
@@ -146,9 +147,9 @@ export function isZodUnknown(obj: unknown): obj is ZodUnknown {
 	return isZodType(obj) && (obj.def.type === 'unknown');
 }
 
-/** What a list's select selects of each item: all of it given operators alone, else its keys but the operators. */
-export function itemFields<T>(select: { readonly [key: string]: T }): true | { readonly [key: string]: T } {
-	return isOperatorsOnly(select) ? true : Object.fromEntries(Object.entries(select).filter(([key]) => !isListOperator(key)));
+/** The fields a list's select picks of each item: its keys but the operators, the select itself where it gives none. */
+export function itemFields<T>(select: { readonly [key: string]: T }): { readonly [key: string]: T } {
+	return Object.keys(select).some(isListOperator) ? Object.fromEntries(Object.entries(select).filter(([key]) => !isListOperator(key))) : select;
 }
 
 /**

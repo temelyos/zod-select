@@ -86,8 +86,7 @@ describe('selectsOverlap()', () => {
 
 		assert.equal(selectsOverlap(select, { name: true }), false);
 		assert.equal(isPathSelected(select, 'orders.0.number'), false);
-		assert.ok(Reflect.set(readonlyExcept(value, select).orders[0]!, 'number', 'b'));
-		assert.equal(value.orders[0]!.number, 'b');
+		assert.throws(() => Reflect.set(readonlyExcept(value, select).orders[0]!, 'number', 'b'), refused('orders.0.number'));
 	});
 });
 
@@ -153,6 +152,26 @@ describe('isPathSelected()', () => {
 });
 
 describe('readonlyExcept()', () => {
+	it('should grant no write through a list\'s operators, alone or set after the view', () => {
+		const value = { lines: [{ a: 1 }, { a: 2 }], m: [[1], [2]] };
+		const select: { lines: { $slice?: 1, a?: false } } = { lines: { a: false } };
+		const view = readonlyExcept(value, select);
+
+		assert.throws(() => Reflect.set(readonlyExcept(value, { lines: { $slice: 1 } }).lines[1]!, 'a', 9), refused('lines.1.a'));
+		assert.throws(() => Reflect.set(readonlyExcept(value, { lines: { $filter: { a: 1 } } }).lines[1]!, 'a', 9), refused('lines.1.a'));
+		assert.throws(() => Reflect.set(readonlyExcept(value, { lines: { $filter: undefined } }).lines[1]!, 'a', 9), refused('lines.1.a'));
+		assert.throws(() => Reflect.set(readonlyExcept(value, { m: { $slice: 1 } }).m[0]!, '1', 3), refused('m.0.1'));
+		delete select.lines.a;
+		select.lines.$slice = 1;
+		assert.throws(() => Reflect.set(view.lines[0]!, 'a', 9), refused('lines.0.a'));
+	});
+
+	it('should hand out one view of an item read twice, its list given operators beside fields', () => {
+		const view = readonlyExcept({ orders: [{ number: '1' }] }, { orders: { $sort: { number: 1 }, number: true } });
+
+		assert.equal(view.orders[0], view.orders[0]);
+	});
+
 	it('should read a select as it is at each write', () => {
 		const select: { orders: { note?: true, number?: true } } = { orders: { number: true } };
 		const view = readonlyExcept({ orders: [{ note: '', number: '1' }] }, select);
