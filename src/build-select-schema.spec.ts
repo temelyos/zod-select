@@ -522,16 +522,15 @@ describe('.buildSelectSchema() with list operators', () => {
 		assert.ok(!records.safeParse({ values: { $sort: { a: { b: true } } } }).success);
 	});
 
-	it('takes a list of class instances by either form of $sort, and a list of lists as a list of values', () => {
+	it('takes a list of class instances by either form of $sort', () => {
 		class Id {
 			constructor(readonly hex: string) {}
 		}
 
-		const lists = buildSelectSchema(z.object({ ids: z.array(z.instanceof(Id)), nested: z.array(z.array(line)) }));
+		const lists = buildSelectSchema(z.object({ ids: z.array(z.instanceof(Id)) }));
 
-		assert.ok(lists.safeParse({ ids: { $filter: 'a', $sort: 1 }, nested: { $slice: 2, $sort: -1 } }).success);
+		assert.ok(lists.safeParse({ ids: { $filter: 'a', $sort: 1 } }).success);
 		assert.ok(lists.safeParse({ ids: { $sort: { hex: 1 } } }).success);
-		assert.ok(!lists.safeParse({ nested: { $slice: 2, name: true } }).success);
 	});
 
 	it('refuses the operators on a tuple and on a field that is a list or an object', () => {
@@ -551,13 +550,15 @@ describe('.buildSelectSchema() with list operators', () => {
 		assert.ok(party.safeParse({ lines: { $slice: 1, name: true } }).success);
 	});
 
-	it('takes a list of tuples, or of values and lists, as a list of lists', () => {
+	it('takes a list of lists, of tuples, or of values and lists, as a list of values', () => {
 		const lists = buildSelectSchema(z.object({
 			mixed: z.array(z.union([z.string(), z.array(line)])),
+			nested: z.array(z.array(line)),
 			pairs: z.array(z.tuple([z.string(), line]))
 		}));
 
-		assert.ok(lists.safeParse({ mixed: { $sort: 1 }, pairs: { $sort: 1 } }).success);
+		assert.ok(lists.safeParse({ mixed: { $sort: 1 }, nested: { $slice: 2, $sort: -1 }, pairs: { $sort: 1 } }).success);
+		assert.ok(!lists.safeParse({ nested: { $slice: 2, name: true } }).success);
 		assert.ok(!lists.safeParse({ pairs: { $sort: { name: 1 } } }).success);
 		assert.ok(!lists.safeParse({ mixed: { $sort: { name: 1 } } }).success);
 	});

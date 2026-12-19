@@ -28,8 +28,8 @@ type ListSelect = ZodObject | ZodUnion<readonly [ZodType, ZodObject]>;
 /** The select of a list, by the schema of its items. */
 const listClauses = new WeakMap<ZodType, Clause | ZodLazy<Clause>>();
 
-/** The selects of lists by what their items are: a union keeps their operators where each variant holds a list of the same. */
-const listSelects = new WeakMap<ZodType, ListKind>();
+/** The kind of items each list select reads, kept so merging a union's variants keeps operators only where all agree. */
+const listKinds = new WeakMap<ZodType, ListKind>();
 
 /** Which kind a union's items are, by its members': the first of these that any member is. */
 const LIST_KINDS: readonly ListKind[] = ['objects', 'lists', 'customs', 'unknowns', 'values'];
@@ -224,7 +224,7 @@ function listClause(item: Clause, kind: ListKind): Clause {
 		select = z.union([itemSelect, z.strictObject(valueListOperators)]);
 	}
 
-	listSelects.set(select, kind);
+	listKinds.set(select, kind);
 
 	return z.union([z.boolean(), select]).optional();
 }
@@ -272,7 +272,7 @@ function mergeClauses(clauses: Clause[], isListKept: boolean): Clause {
 	const kinds = new Set(clauses.map((clause) => {
 		const select = selectOf(clause);
 
-		return (select === undefined) ? undefined : listSelects.get(select);
+		return (select === undefined) ? undefined : listKinds.get(select);
 	}));
 	const kind = (isListKept && (kinds.size === 1)) ? [...kinds][0] : undefined;
 	const isList = kind !== undefined;
@@ -283,7 +283,7 @@ function mergeClauses(clauses: Clause[], isListKept: boolean): Clause {
 			const obj = getInnerType(clause.def.innerType.def.options[1]) as ZodObject;
 
 			for (const key in obj.shape) {
-				if (isList || !listSelects.has(obj) || !isListOperator(key)) {
+				if (isList || !listKinds.has(obj) || !isListOperator(key)) {
 					(keySelects[key] ??= []).push(obj.shape[key]);
 				}
 			}
@@ -309,7 +309,7 @@ function mergeClauses(clauses: Clause[], isListKept: boolean): Clause {
 	}
 
 	if (isList) {
-		listSelects.set(result, kind);
+		listKinds.set(result, kind);
 	} else if (!isStrict) {
 		result = result.extend(refusedListOperators);
 	}

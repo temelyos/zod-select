@@ -2,7 +2,7 @@ import { strict as assert, deepStrictEqual, throws } from 'assert';
 import { describe, it } from 'node:test';
 import { z, ZodError } from 'zod';
 
-import { type ExactRefineSchema, type RefinedValue, refineSchema, type RefineSchema, refineSchemaUnchecked } from './refine-schema.js';
+import { type ExactRefineSchema, type ListFilter, type RefinedValue, refineSchema, type RefineSchema, refineSchemaUnchecked } from './refine-schema.js';
 import { type InferType, type ZodSelect } from './select.js';
 import { type IsEqual } from './types.js';
 
@@ -737,15 +737,20 @@ describe('list operators in a select', () => {
 		refineSchema(node, { children: { $slice: 1, nmae: true } });
 	});
 
-	it('selects within items holding a function, sorts them either way, and takes the operators on a list that may be null', () => {
-		const schema = z.object({
-			maybe: z.array(z.object({ name: z.string() })).nullable(),
-			tasks: z.array(z.object({ name: z.string(), run: z.custom<() => void>() }))
-		});
-		const refined = refineSchema(schema, { maybe: { $slice: 1, name: true }, tasks: { name: true } });
+	it('takes the operators on a list that may be null', () => {
+		const schema = z.object({ maybe: z.array(z.object({ name: z.string() })).nullable() });
+		const refined = refineSchema(schema, { maybe: { $slice: 1, name: true } });
+		const isTyped: IsEqual<z.output<typeof refined>, { maybe: null | { name: string }[] }> = true;
+
+		assert.ok(isTyped);
+	});
+
+	it('selects within items holding a function, and sorts them either way', () => {
+		const schema = z.object({ tasks: z.array(z.object({ name: z.string(), run: z.custom<() => void>() })) });
+		const refined = refineSchema(schema, { tasks: { name: true } });
 		const select: ZodSelect<typeof schema, true> = { tasks: { $sort: { name: 1 } } };
 		const sorted: ZodSelect<typeof schema, true> = { tasks: { $sort: -1 } };
-		const isTyped: IsEqual<z.output<typeof refined>, { maybe: null | { name: string }[], tasks: { name: string }[] }> = true;
+		const isTyped: IsEqual<z.output<typeof refined>, { tasks: { name: string }[] }> = true;
 		const isInferred: IsEqual<InferType<typeof schema, { tasks: { name: true } }>, { tasks: { name: string }[] }> = true;
 
 		assert.ok(select);
@@ -781,6 +786,14 @@ describe('list operators in a select', () => {
 		const schema = z.object({ o: z.object({ $sort: z.number(), secret: z.string() }) });
 
 		deepStrictEqual(refineSchema(schema, { o: { $sort: true } }).parse({ o: { $sort: 1, secret: 's' } }), { o: { $sort: 1 } });
+	});
+
+	it('types $filter, unaugmented, as conditions by field for objects and any value for values', () => {
+		const isObjectFilter: IsEqual<ListFilter<{ a: string }>, Record<string, unknown>> = true;
+		const isValueFilter: IsEqual<ListFilter<string>, unknown> = true;
+
+		assert.ok(isObjectFilter);
+		assert.ok(isValueFilter);
 	});
 
 	it('reads a $-named field of an item as a field, not an operator', () => {

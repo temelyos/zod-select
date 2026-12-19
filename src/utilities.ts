@@ -21,9 +21,6 @@ export function getInnerType(schema: ZodType, unwrapLazy = true): ZodType {
 /** The keys of a list's select that are its operators rather than fields of its items. */
 const LIST_OPERATORS: readonly string[] = ['$filter', '$slice', '$sort'];
 
-/** The select of each item of a list, by the list's select. */
-const itemSelects = new WeakMap<object, true | { readonly [key: string]: unknown }>();
-
 /** Whether `key` names one of a list's operators: `$filter`, `$slice` or `$sort`. */
 export function isListOperator(key: string): boolean {
 	return LIST_OPERATORS.includes(key);
@@ -117,16 +114,8 @@ export function isZodUnknown(obj: unknown): obj is ZodUnknown {
 }
 
 /** What a list's select selects of each item: all of it given operators alone, else its keys but the operators. */
-export function itemFields<T>(select: { readonly [key: string]: T }): true | { readonly [key: string]: T };
-export function itemFields(select: { readonly [key: string]: unknown }): true | { readonly [key: string]: unknown } {
-	let items = itemSelects.get(select);
-
-	if (items === undefined) {
-		items = isOperatorsOnly(select) ? true : Object.fromEntries(Object.entries(select).filter(([key]) => !isListOperator(key)));
-		itemSelects.set(select, items);
-	}
-
-	return items;
+export function itemFields<T>(select: { readonly [key: string]: T }): true | { readonly [key: string]: T } {
+	return isOperatorsOnly(select) ? true : Object.fromEntries(Object.entries(select).filter(([key]) => !isListOperator(key)));
 }
 
 /**

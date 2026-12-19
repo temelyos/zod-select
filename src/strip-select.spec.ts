@@ -378,13 +378,20 @@ describe('.stripSelect()', () => {
 	});
 
 	it('reads a list\'s operators alone in one select of several as its items whole', () => {
-		const value = stripSelect({ added: { orders: { total: true } }, schema: userSchema, select: [{ orders: { $slice: 5 } }, { orders: { number: true } }], value: user });
+		const value = stripSelect({
+			added: { orders: { total: true } },
+			schema: userSchema,
+			select: [{ orders: { $slice: 5 } }, { orders: { number: true } }],
+			value: user
+		});
 
 		assert.deepStrictEqual(value, user);
 	});
 
 	it('refuses a list\'s operators in the select added', () => {
-		assert.throws(() => stripSelect({ added: { orders: { $sort: { total: 1 }, total: true } }, schema: userSchema, select: { name: true }, value: user }), /operators/);
+		const added = { orders: { $sort: { total: 1 }, total: true } } as const;
+
+		assert.throws(() => stripSelect({ added, schema: userSchema, select: { name: true }, value: user }), /operators/);
 	});
 
 	it('reads a $sort key of an object, not a list, as its field', () => {

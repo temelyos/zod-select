@@ -69,6 +69,9 @@ export class ReadonlyPathError extends TypeError {
 	}
 }
 
+/** The select of each item of a list, by the list's select. */
+const itemSelects = new WeakMap<object, PlainSelect>();
+
 /** The target of each view handed out, so a view written into a value is written as what it views. */
 const targets = new WeakMap<object, object>();
 
@@ -139,7 +142,16 @@ function isSelectObject(value: unknown): value is { readonly [key: string]: unkn
 
 /** What a list's select selects of each item, or a select of anything else read as one. */
 function itemsSelect(select: PlainSelect | undefined): PlainSelect | undefined {
-	return (typeof select === 'object') ? itemFields(select) : select;
+	if (typeof select !== 'object') return select;
+
+	let items = itemSelects.get(select);
+
+	if (items === undefined) {
+		items = itemFields(select);
+		itemSelects.set(select, items);
+	}
+
+	return items;
 }
 
 function objectHandler(select: PlainSelect | undefined, path: string, isArray: boolean): ProxyHandler<object> {
@@ -210,16 +222,16 @@ function selectAt(select: PlainSelect | undefined, key: string): PlainSelect | u
  * or both select a key by keys within it that overlap in turn.
  */
 export function selectsOverlap(a: PlainSelect, b: PlainSelect): boolean {
-	const mineAll = itemsSelect(a);
-	const theirsAll = itemsSelect(b);
+	const aItems = itemsSelect(a);
+	const bItems = itemsSelect(b);
 
-	if (mineAll === true) return isSelecting(theirsAll);
-	if (theirsAll === true) return isSelecting(mineAll);
-	if (typeof mineAll !== 'object' || typeof theirsAll !== 'object') return false;
+	if (aItems === true) return isSelecting(bItems);
+	if (bItems === true) return isSelecting(aItems);
+	if (typeof aItems !== 'object' || typeof bItems !== 'object') return false;
 
-	return Object.keys(mineAll).some((key) => {
-		const mine = selectAt(mineAll, key);
-		const theirs = selectAt(theirsAll, key);
+	return Object.keys(aItems).some((key) => {
+		const mine = selectAt(aItems, key);
+		const theirs = selectAt(bItems, key);
 
 		return mine !== undefined && theirs !== undefined && selectsOverlap(mine, theirs);
 	});
