@@ -1,3 +1,4 @@
+import { type ListOperators } from './refine-schema.js';
 import { itemFields } from './utilities.js';
 
 /** The keys `T` declares, its index signature left out. */
@@ -23,9 +24,9 @@ type Leaf = ((...args: never[]) => unknown) | bigint | boolean | Date | null | n
 
 /**
  * A select as plain data, as a simple `ZodSelect` (`ZodSelect<T, true>`) gives it: each key selected whole (`true`),
- * by the keys within it, or not at all (`false`, or absent).
+ * by the keys within it, or not at all (`false`, or absent), with a list's operators beside them.
  */
-export type PlainSelect = boolean | { readonly [key: string]: PlainSelect | undefined };
+export type PlainSelect = boolean | { readonly [key: string]: unknown };
 
 /**
  * `T` writable where `TSelect` selects it and read-only everywhere else: a key selected `true` is writable all the way
@@ -54,7 +55,7 @@ export type SelectOf<T> = unknown extends T ? PlainSelect : SelectOfValue<T>;
 
 type SelectOfValue<T> =
 	T extends Leaf ? boolean
-		: T extends readonly (infer E)[] ? SelectOf<E>
+		: T extends readonly (infer E)[] ? ListOperators<E> | SelectOf<E>
 			: boolean | { readonly [K in keyof T]?: SelectOf<Exclude<T[K], null | undefined>> };
 
 /** The keys `TSelect` selects whole. */
@@ -105,7 +106,7 @@ export function isPathSelected(select: PlainSelect, path: string): boolean {
 	let node: PlainSelect | undefined = select;
 
 	for (const segment of path.split('.')) {
-		if (node === true) return true;
+		if (node === true || itemsSelect(node) === true) return true;
 		if (typeof node !== 'object') return false;
 
 		const next = selectAt(node, segment);
@@ -129,6 +130,11 @@ function isSelecting(select: PlainSelect | undefined): boolean {
 	const fields = itemsSelect(select);
 
 	return fields === true || (typeof fields === 'object' && Object.keys(fields).some(key => isSelecting(selectAt(fields, key))));
+}
+
+/** Whether `value` is an object a select reads keys of. */
+function isSelectObject(value: unknown): value is { readonly [key: string]: unknown } {
+	return typeof value === 'object' && value !== null;
 }
 
 /** What a list's select selects of each item, or a select of anything else read as one. */
@@ -196,7 +202,7 @@ function selectAt(select: PlainSelect | undefined, key: string): PlainSelect | u
 
 	const value = select[key];
 
-	return value === true || typeof value === 'object' ? value : undefined;
+	return value === true || isSelectObject(value) ? value : undefined;
 }
 
 /**

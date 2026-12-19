@@ -721,8 +721,7 @@ describe('list operators in a select', () => {
 		});
 
 		assert.ok(refineSchema(schema, { codes: { $filter: { $in: [] }, $slice: 5, $sort: 1 }, ids: { $sort: 1 }, nested: { $slice: 1, $sort: -1 } }));
-		// @ts-expect-error a list of instances with a method is sorted as values
-		refineSchema(schema, { codes: { $sort: { value: 1 } } });
+		assert.ok(refineSchema(schema, { codes: { $sort: { value: 1 } } }));
 		// @ts-expect-error a list of instances is sorted as values
 		refineSchema(schema, { ids: { $sort: { hex: 1 } } });
 		// @ts-expect-error no field beside the operators of a list of lists
@@ -738,17 +737,19 @@ describe('list operators in a select', () => {
 		refineSchema(node, { children: { $slice: 1, nmae: true } });
 	});
 
-	it('selects within items holding a function, and takes the operators on a list that may be null', () => {
+	it('selects within items holding a function, sorts them either way, and takes the operators on a list that may be null', () => {
 		const schema = z.object({
 			maybe: z.array(z.object({ name: z.string() })).nullable(),
 			tasks: z.array(z.object({ name: z.string(), run: z.custom<() => void>() }))
 		});
 		const refined = refineSchema(schema, { maybe: { $slice: 1, name: true }, tasks: { name: true } });
-		const select: ZodSelect<typeof schema, true> = { tasks: { $slice: 1, name: true } };
+		const select: ZodSelect<typeof schema, true> = { tasks: { $sort: { name: 1 } } };
+		const sorted: ZodSelect<typeof schema, true> = { tasks: { $sort: -1 } };
 		const isTyped: IsEqual<z.output<typeof refined>, { maybe: null | { name: string }[], tasks: { name: string }[] }> = true;
 		const isInferred: IsEqual<InferType<typeof schema, { tasks: { name: true } }>, { tasks: { name: string }[] }> = true;
 
 		assert.ok(select);
+		assert.ok(sorted);
 		assert.ok(isTyped);
 		assert.ok(isInferred);
 	});

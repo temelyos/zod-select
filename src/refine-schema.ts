@@ -69,7 +69,9 @@ type InternalZodify<T, TDepth extends number = 0> =
 		>;
 
 /** Whether every value of `T` is one list: an array of its items, not a tuple, nor one array or another. */
-type IsList<T> = [Exclude<T, null | undefined>] extends [readonly (infer E)[]] ? E[] extends Exclude<T, null | undefined> ? true : false : false;
+type IsList<T> = [Exclude<T, null | undefined>] extends [readonly (infer E)[]]
+	? E[] extends Exclude<T, null | undefined> ? true : false
+	: false;
 
 /** Whether a list's select gives its operators alone, and no field: it reads the items whole. */
 type IsOperatorsOnly<TShape> = [keyof TShape] extends [never] ? false
@@ -87,7 +89,8 @@ type ItemObjects<TItem> = IsAny<TItem, never, TItem extends Date | readonly unkn
 		: never>;
 
 /** The items of a list that are objects of data, with no method: filtered and sorted by their fields. */
-type ItemRecords<TItem, TObject = ItemObjects<TItem>> = TObject extends object ? [MethodKeys<TObject>] extends [never] ? TObject : never : never;
+type ItemRecords<TItem, TObject = ItemObjects<TItem>> =
+	TObject extends object ? [MethodKeys<TObject>] extends [never] ? TObject : never : never;
 
 type LastOf<T> =
 	UnionToIntersection<T extends any ? () => T : never> extends () => (infer R) ? R : never;
@@ -120,8 +123,12 @@ export interface ListOperators<TItem> {
 /** The first `n` items, the last `-n`, or `n` items after skipping some: `[skip, n]`. */
 export type ListSlice = number | readonly [number, number];
 
-/** The order of a list: by paths within each object, dotted ones included, or of the values themselves. */
-export type ListSort<TItem> = [ItemRecords<TItem>] extends [never] ? -1 | 1 : Readonly<Record<string, -1 | 1>>;
+/**
+ * The order of a list: by paths within each object, dotted ones included, or of the values themselves. Objects with a
+ * method, which the types can't tell from a value with methods, take either.
+ */
+export type ListSort<TItem> = ([ItemObjects<TItem>] extends [never] ? never : Readonly<Record<string, -1 | 1>>)
+	| ([ItemRecords<TItem>] extends [never] ? -1 | 1 : never);
 
 /** The keys of `T` holding a method; an `any` field holds none. */
 type MethodKeys<T> = keyof { [K in keyof T as IsAny<T[K], never, T[K] extends (...args: never[]) => unknown ? K : never>]: 0 };

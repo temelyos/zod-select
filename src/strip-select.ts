@@ -117,6 +117,11 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 	return (prototype === Object.prototype) || (prototype === null);
 }
 
+/** What each of the selects `kept` holds for `key`, as its own key only. */
+function keptAtKey(kept: readonly SelectValue[], key: string): SelectValue[] {
+	return kept.flatMap(part => ((part === true) ? [] : own(part, key) ?? []));
+}
+
 /** The selects of a union's or an intersection's members merged: everything if any of them is. */
 function membersSelect(members: readonly ZodType[], path: Set<ZodType>): SchemaSelect {
 	return members.reduce<SchemaSelect>((merged, member) => {
@@ -148,15 +153,30 @@ function own(select: SelectObject, key: string): SelectValue | undefined {
 
 /** A select, or a list of them merged, as plain data: everything for none, and for the model itself. */
 function plainSelect(select: unknown, schema: ZodType): SelectValue {
+	return plainSelects(select, schema).reduce<SelectValue>(mergeSelectValue, {});
+}
+
+/** A select, or each of a list of them, as plain data: everything for none, and for the model itself. */
+function plainSelects(select: unknown, schema: ZodType): SelectValue[] {
 	if (select === undefined) {
-		return true;
+		return [true];
 	}
 
-	return (Array.isArray(select) ? select as unknown[] : [select]).reduce<SelectValue>((merged, part) => {
-		const plain = (part === schema) ? true : fieldSelect(part);
+	return (Array.isArray(select) ? select as unknown[] : [select])
+		.flatMap(part => ((part === schema) ? true : fieldSelect(part)) ?? []);
+}
 
-		return (plain === undefined) ? merged : mergeSelectValue(merged, plain);
-	}, {});
+/** Whether `added` reads whole a list that the selects `kept` give operators, where none of them reads it whole. */
+function readsOperatedListWhole(added: SelectValue, kept: readonly SelectValue[]): boolean {
+	if (kept.includes(true)) {
+		return false;
+	}
+
+	if (added === true) {
+		return kept.some(holdsListOperator);
+	}
+
+	return Object.entries(added).some(([key, value]) => readsOperatedListWhole(value, keptAtKey(kept, key)));
 }
 
 /**
@@ -192,15 +212,18 @@ function schemaSelect(select: ZodType, path = new Set<ZodType>()): SchemaSelect 
 	}
 }
 
-/** `value` without what `added` selects beyond `kept`, in each element of an array; an object that isn't plain data is left whole. */
-function strip(value: unknown, added: SelectValue, kept: SelectValue): unknown {
+/**
+ * `value` without what `added` selects beyond the selects `kept`, in each element of an array; an object that isn't
+ * plain data is left whole.
+ */
+function strip(value: unknown, added: SelectValue, kept: readonly SelectValue[]): unknown {
 	if (Array.isArray(value)) {
-		const keptItems = (kept === true) ? kept : itemFields(kept);
+		const keptItems = kept.map(part => ((part === true) ? part : itemFields(part)));
 
-		return (keptItems === true) ? value : value.map(element => strip(element, added, keptItems));
+		return keptItems.includes(true) ? value : value.map(element => strip(element, added, keptItems));
 	}
 
-	if (kept === true) {
+	if (kept.includes(true)) {
 		return value;
 	}
 
@@ -211,13 +234,13 @@ function strip(value: unknown, added: SelectValue, kept: SelectValue): unknown {
 	return Object.fromEntries(Object.entries(value).flatMap(([key, held]): [string, unknown][] => {
 		// Added whole: every key is one `added` selected.
 		const addedAt = (added === true) ? true : own(added, key);
-		const keptAt = own(kept, key);
+		const keptAt = keptAtKey(kept, key);
 
 		if (addedAt === undefined) {
 			return [[key, held]];
 		}
 
-		return (keptAt === undefined) ? [] : [[key, strip(held, addedAt, keptAt)]];
+		return (keptAt.length === 0) ? [] : [[key, strip(held, addedAt, keptAt)]];
 	}));
 }
 
@@ -248,12 +271,14 @@ export function stripSelect<T extends ZodType<object> | ZodUnion, TSelect extend
 	{ added, schema, select, value }: StripSelectOptions<T, TSelect>
 ): InferMergedType<T, TSelect> {
 	const addedSelect = plainSelect(added, schema);
+	const kept = plainSelects(select, schema);
 
-	if (holdsListOperator(addedSelect)) {
-		throw new Error('A select added to another can\'t give a list\'s operators: they would choose other items than the select does.');
+	if (holdsListOperator(addedSelect) || readsOperatedListWhole(addedSelect, kept)) {
+		throw new Error('A select added to another can\'t give a list\'s operators, nor read whole a list the select gives them: '
+			+ 'the read would choose other items than the select does.');
 	}
 
-	return strip(value, addedSelect, plainSelect(select, schema)) as InferMergedType<T, TSelect>;
+	return strip(value, addedSelect, kept) as InferMergedType<T, TSelect>;
 }
 
 /** The schema select of a field or a select of its own, where a type holding no value is whole: what is there is kept. */

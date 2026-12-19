@@ -465,6 +465,7 @@ describe('.buildSelectSchema() with list operators', () => {
 		assert.ok(!select.safeParse({ lines: { $filter: 'a' } }).success);
 		assert.ok(!select.safeParse({ lines: { $sort: { name: 2 } } }).success);
 		assert.ok(!select.safeParse({ tags: { $sort: { name: 1 } } }).success);
+		assert.ok(!select.safeParse({ tags: { $slice: 0 } }).success);
 		assert.ok(!select.safeParse({ tags: { $slice: 1.5 } }).success);
 		assert.ok(!select.safeParse({ tags: { $slice: [-1, 2] } }).success);
 		assert.ok(!select.safeParse({ tags: { $slice: [1, 0] } }).success);

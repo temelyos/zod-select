@@ -1,7 +1,9 @@
 import { strict as assert } from 'assert';
 import { describe, it } from 'node:test';
+import { z } from 'zod';
 
-import { DeepReadonly, isPathSelected, PlainSelect, ReadonlyExcept, readonlyExcept, ReadonlyPathError, selectsOverlap } from './readonly-except.js';
+import { DeepReadonly, isPathSelected, ReadonlyExcept, readonlyExcept, ReadonlyPathError, selectsOverlap } from './readonly-except.js';
+import { ZodSelect } from './select.js';
 import { IsEqual } from './types.js';
 
 interface Address { city: string, country: string, location?: { lat: number, lng: number } }
@@ -72,11 +74,20 @@ describe('selectsOverlap()', () => {
 	});
 
 	it('should take a list\'s operators alone as selecting its items whole, and beside fields as selecting nothing', () => {
-		const sliced: PlainSelect = JSON.parse('{ "lines": { "$slice": 5 } }');
+		assert.equal(selectsOverlap({ lines: { $slice: 5 } }, { lines: true }), true);
+		assert.equal(selectsOverlap({ lines: { $filter: { amount: 5 } } }, { lines: { item: true } }), true);
+		assert.equal(selectsOverlap({ lines: { $filter: { amount: 5 }, item: true } }, { lines: { $filter: { amount: 5 }, note: true } }), false);
+	});
 
-		assert.equal(selectsOverlap(sliced, { lines: true }), true);
-		assert.equal(selectsOverlap({ lines: { $filter: { amount: true } } }, { lines: { item: true } }), true);
-		assert.equal(selectsOverlap({ lines: { $filter: { amount: true }, item: true } }, { lines: { $filter: { amount: true }, note: true } }), false);
+	it('should take a simple ZodSelect of a schema with lists, operators and all', () => {
+		const schema = z.object({ name: z.string(), orders: z.array(z.object({ number: z.string() })), tags: z.array(z.string()) });
+		const select: ZodSelect<typeof schema, true> = { orders: { $filter: { number: 'a' }, $slice: 5 }, tags: { $sort: 1 } };
+		const value: z.output<typeof schema> = { name: 'n', orders: [{ number: 'a' }], tags: [] };
+
+		assert.equal(selectsOverlap(select, { name: true }), false);
+		assert.equal(isPathSelected(select, 'orders.0.number'), true);
+		assert.ok(Reflect.set(readonlyExcept(value, select).orders[0]!, 'number', 'b'));
+		assert.equal(value.orders[0]!.number, 'b');
 	});
 });
 
@@ -120,11 +131,10 @@ describe('isPathSelected()', () => {
 		assert.equal(selectsOverlap({ $type: true }, { $type: true }), true);
 	});
 
-	it('should read a list\'s operators alone as selecting its items whole, and a $sort key of an object as its key', () => {
-		assert.equal(isPathSelected({ lines: { $filter: { amount: true } } }, 'lines.0.amount'), true);
-		assert.equal(isPathSelected({ lines: { $filter: { amount: true }, item: true } }, 'lines.0.amount'), false);
-		assert.equal(isPathSelected({ o: { $sort: true } }, 'o.secret'), false);
-		assert.equal(isPathSelected({ o: { $sort: true } }, 'o.$sort'), true);
+	it('should read a list\'s operators alone as selecting its items whole, at an index or not', () => {
+		assert.equal(isPathSelected({ lines: { $filter: { amount: 5 } } }, 'lines.0.amount'), true);
+		assert.equal(isPathSelected({ lines: { $slice: 5 } }, 'lines.amount'), true);
+		assert.equal(isPathSelected({ lines: { $filter: { amount: 5 }, item: true } }, 'lines.0.amount'), false);
 	});
 });
 
