@@ -1,7 +1,7 @@
 import { core, z, ZodAny, ZodArray, ZodBoolean, ZodDate, ZodLiteral, ZodNever, ZodNullable, ZodNumber, ZodObject, ZodOptional, ZodRawShape, ZodString, ZodTuple, ZodType, ZodUnion, ZodUnknown } from 'zod';
 
 import { IsAny, IsJsonType, Mutable } from './types.js';
-import { getInnerType, isZodArray, isZodCatch, isZodDefault, isZodLazy, isZodNonOptional, isZodNullable, isZodObject, isZodOptional, isZodPipe, isZodPrefault, isZodReadonly, isZodTransform, isZodType, isZodUnion } from './utilities.js';
+import { getInnerType, isOperatorsOnly, isZodArray, isZodCatch, isZodDefault, isZodLazy, isZodNonOptional, isZodNullable, isZodObject, isZodOptional, isZodPipe, isZodPrefault, isZodReadonly, isZodTransform, isZodType, isZodUnion } from './utilities.js';
 
 type ApplyOptionalNullable<T, U extends ZodType> =
 	IsAny<
@@ -19,13 +19,17 @@ type ApplyOptionalNullable<T, U extends ZodType> =
 
 type DepthLimit = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
 
-/** `TShape` with every key `T` doesn't have, at any depth, as `never`, so a misspelt select is a type error even beside valid keys. */
-type Exact<TShape, T> = {
-	[K in keyof TShape]: K extends FieldKeys<T>
-		? TShape[K] extends ((schema: never) => unknown) | boolean | ZodType ? TShape[K]
-			: TShape[K] extends object ? Exact<TShape[K], FieldObjects<FieldAt<T, K>>>
-				: TShape[K]
-		: never
+/**
+ * `TShape` with every key `T` doesn't have, at any depth, as `never`, so a misspelt select is a type error even beside
+ * valid keys. A list's operators are kept where `TIsList`.
+ */
+type Exact<TShape, T, TIsList = false> = {
+	[K in keyof TShape]: [TIsList, K] extends [true, keyof ListOperators<unknown>] ? TShape[K]
+		: K extends FieldKeys<T>
+			? TShape[K] extends ((schema: never) => unknown) | boolean | ZodType ? TShape[K]
+				: TShape[K] extends object ? Exact<TShape[K], FieldObjects<FieldAt<T, K>>, IsList<FieldAt<T, K>>>
+					: TShape[K]
+			: never
 };
 
 /** What {@link refineSchema} takes for `T`: `TShape`, with a key `T` doesn't have, at any depth, a type error even beside valid keys. */
@@ -37,8 +41,8 @@ type FieldAt<T, TKey> = T extends unknown ? TKey extends keyof T ? T[TKey] : nev
 /** The declared keys of every object in `T`, each of a union's own. */
 type FieldKeys<T> = T extends unknown ? Extract<keyof { [K in keyof T as string extends K ? never : number extends K ? never : K]: unknown }, string> : never;
 
-/** The objects a field of type `T` holds, through arrays: what a nested select picks within. */
-type FieldObjects<T> = T extends readonly (infer E)[] ? FieldObjects<E> : T extends Date ? never : T extends object ? T : never;
+/** The objects a field of type `T` holds, or the items of a list it holds: what a nested select picks within. */
+type FieldObjects<T> = T extends readonly (infer E)[] ? ItemObjects<E> : T extends Date ? never : T extends object ? T : never;
 
 // Recursive type to map a TypeScript type to a Zod schema
 type InternalZodify<T, TDepth extends number = 0> =
@@ -64,11 +68,73 @@ type InternalZodify<T, TDepth extends number = 0> =
 										: never
 		>;
 
+/** Whether every value of `T` is one list: an array of its items, not a tuple, nor one array or another. */
+type IsList<T> = [Exclude<T, null | undefined>] extends [readonly (infer E)[]]
+	? E[] extends Exclude<T, null | undefined> ? true : false
+	: false;
+
+/**
+ * Whether a list's select gives its operators and no field, beside them only fields selected `false` or not at all: it
+ * reads the items whole.
+ */
+type IsOperatorsOnly<TShape> = [Extract<keyof TShape, keyof ListOperators<unknown>>] extends [never] ? false
+	: [Exclude<keyof TShape, keyof ListOperators<unknown> | UnselectedKeys<TShape>>] extends [never] ? true : false;
+
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
 type IsTuple<T, TTrue = true, TFalse = false> = T extends [infer TFirst, infer TSecond, ...infer TRest] ? TTrue : TFalse;
 
+/**
+ * The items of a list that are plain objects, with fields to select: a date, a list, a function, a class instance with
+ * private members or `any` is a value.
+ */
+type ItemObjects<TItem> = IsAny<TItem, never, TItem extends Date | readonly unknown[] ? never
+	: TItem extends object ? [{ [K in keyof TItem]: TItem[K] }] extends [TItem] ? TItem : never
+		: never>;
+
+/** The items of a list that are objects of data, with no method: filtered and sorted by their fields. */
+type ItemRecords<TItem, TObject = ItemObjects<TItem>> =
+	TObject extends object ? [MethodKeys<TObject>] extends [never] ? TObject : never : never;
+
 type LastOf<T> =
 	UnionToIntersection<T extends any ? () => T : never> extends () => (infer R) ? R : never;
+
+/**
+ * What a list's `$filter` takes for its items `TItem`: what {@link ListFilterOf} is augmented with, else conditions by
+ * field for objects and any value for values.
+ */
+export type ListFilter<TItem> = ListFilterOf<TItem> extends { filter: infer F } ? F
+	: [ItemRecords<TItem>] extends [never] ? unknown : Record<string, unknown>;
+
+/**
+ * Augmented to type a list's `$filter` by its items, such as with a query library's filter:
+ *
+ * @example
+ * ```ts
+ * declare module 'zodselect' { interface ListFilterOf<TItem> { filter: Filter<TItem> } }
+ * ```
+ */
+// eslint-disable-next-line @typescript-eslint/no-empty-object-type, @typescript-eslint/no-unused-vars
+export interface ListFilterOf<TItem> {}
+
+/** Which items of a list a select reads, and in what order: filtered, then sorted, then sliced. */
+export interface ListOperators<TItem> {
+	$filter?: ListFilter<TItem>,
+	$slice?: ListSlice,
+	$sort?: ListSort<TItem>
+}
+
+/** The first `n` items, the last `-n`, or `n` items after skipping some: `[skip, n]`. */
+export type ListSlice = number | readonly [number, number];
+
+/**
+ * The order of a list: by paths within each object, dotted ones included, or of the values themselves. Objects with a
+ * method, which the types can't tell from a value with methods, take either.
+ */
+export type ListSort<TItem> = ([ItemObjects<TItem>] extends [never] ? never : Readonly<Record<string, -1 | 1>>)
+	| ([ItemRecords<TItem>] extends [never] ? -1 | 1 : never);
+
+/** The keys of `T` holding a method; an `any` field holds none. */
+type MethodKeys<T> = keyof { [K in keyof T as IsAny<T[K], never, T[K] extends (...args: never[]) => unknown ? K : never>]: 0 };
 
 type NextDepth<T extends number> =
 	T extends 0 ? 1
@@ -120,9 +186,9 @@ export type RefinedTypeSchema<T extends object, TShape, TDepth extends number = 
 						: TShape[K] extends object
 						// Handle array of nested objects
 							? Exclude<T[K], null | undefined> extends ReadonlyArray<infer U>
-								? [Extract<U, object>] extends [never]
-									? Zodify<T[K]>
-									: ApplyOptionalNullable<T[K], z.ZodArray<RefinedVariants<Extract<U, object>, TShape[K], NextDepth<TDepth>>>>
+								? [ItemObjects<U>] extends [never] ? Zodify<T[K]>
+									: IsOperatorsOnly<TShape[K]> extends true ? Zodify<T[K]>
+										: ApplyOptionalNullable<T[K], z.ZodArray<RefinedVariants<ItemObjects<U>, TShape[K], NextDepth<TDepth>>>>
 
 								// A nested select reads the object variants, of a union with a plain one too
 								: [Extract<Exclude<T[K], null | undefined>, object>] extends [never]
@@ -197,9 +263,12 @@ type RefineType<T, TIsSimple extends boolean> =
 				: Exclude<T, null | undefined> extends boolean ? Refinement<ApplyOptionalNullable<T, ZodBoolean>, TIsSimple>
 					: Exclude<T, null | undefined> extends Date ? Refinement<ApplyOptionalNullable<T, ZodDate>, TIsSimple>
 						: Exclude<T, null | undefined> extends ReadonlyArray<infer U>
-							? [Extract<U, object>] extends [never]
-								? Refinement<Zodify<T>, TIsSimple>
-								: Refinement<Zodify<T>, TIsSimple> | RefineObject<Extract<U, object>, TIsSimple>
+							? [ItemRecords<U>] extends [never]
+								? ([ItemObjects<U>] extends [never] ? never : RefineObject<ItemObjects<U>, TIsSimple>)
+								| (IsList<T> extends true ? ListOperators<U> : never) | Refinement<Zodify<T>, TIsSimple>
+								: Refinement<Zodify<T>, TIsSimple>
+									| (RefineObject<ItemObjects<U>, TIsSimple> & (IsList<T> extends true ? ListOperators<U> : unknown))
+									| (string extends keyof ItemObjects<U> ? RefineObject<ItemObjects<U>, TIsSimple> : never)
 							: Exclude<T, null | undefined> extends object
 								? IsJsonType<
 									Exclude<T, null | undefined>,
@@ -239,13 +308,11 @@ export type TuplifyUnion<T, TDepth extends number = 0, L = LastOf<T>, N = [T] ex
 			: Push<TuplifyUnion<Exclude<T, L>, NextDepth<TDepth>>, InternalZodify<L>>;
 
 type UnionFieldType<T extends ZodType> =
-	Exclude<z.infer<T>, null | undefined> extends ReadonlyArray<infer U>
-		? Exclude<U, null | undefined> extends object
-			? boolean | RefineObject<Extract<U, object>, true>
-			: boolean
-		: Exclude<z.infer<T>, null | undefined> extends object
-			? boolean | RefineObject<Exclude<z.infer<T>, null | undefined>, true>
-			: boolean;
+	[Exclude<z.infer<T>, null | undefined>] extends [never] ? boolean
+		: Exclude<z.infer<T>, null | undefined> extends ReadonlyArray<unknown> ? RefineType<z.infer<T>, true>
+			: Exclude<z.infer<T>, null | undefined> extends object
+				? boolean | RefineObject<Exclude<z.infer<T>, null | undefined>, true>
+				: boolean;
 
 type UnionMergedShape<T extends ZodUnion> = UnionToIntersection<
 	T['options'][number] extends ZodObject<infer Shape extends ZodRawShape> ? Shape : object
@@ -253,6 +320,11 @@ type UnionMergedShape<T extends ZodUnion> = UnionToIntersection<
 
 export type UnionToIntersection<U> =
 	(U extends any ? (x: U) => void : never) extends (x: infer I) => void ? I : never;
+
+/** The keys of a select `TShape` selected `false` or not at all. */
+type UnselectedKeys<TShape> = {
+	[K in keyof TShape]-?: [TShape[K]] extends [false | undefined] ? K : never
+}[keyof TShape];
 
 export type Zodify<T, TDepth extends number = 0> =
 	ApplyOptionalNullable<T,
@@ -301,12 +373,12 @@ function holdsObject(schema: ZodType): boolean {
 /** `shape`'s fields of `schema`. A key the schema doesn't have, at any depth, is a type error. */
 export function refineSchema<
 	T extends ZodType<object> | ZodUnion,
-	TShape extends RefineSchema<T, false>
+	const TShape extends RefineSchema<T, false>
 >(
 	schema: T,
 	shape: ExactRefineSchema<T, TShape>
 ): RefinedSchema<T, TShape, false> {
-	return refineSchemaUnchecked(schema, shape);
+	return refineSchemaUnchecked<T, TShape>(schema, shape);
 }
 
 // Helper function to refine a single schema field
@@ -322,6 +394,10 @@ function refineSchemaField<T extends ZodType, TShape>(fieldSchema: T, fieldShape
 	} else if (isZodUnion(fieldSchema)) {
 		return refineSchemaUnchecked(fieldSchema, fieldShape as any);
 	} else if (isZodArray(fieldSchema)) {
+		if (isOperatorsOnly(fieldShape)) {
+			return fieldSchema;
+		}
+
 		// Recursively refine array items
 		return z.array(
 			refineSchemaField(fieldSchema.element, fieldShape)

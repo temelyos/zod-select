@@ -464,3 +464,43 @@ describe('InferType with a schema select', () => {
 		assert.ok(isTyped);
 	});
 });
+
+describe('a select with list operators', () => {
+	const line = z.object({ name: z.string(), sku: z.string() });
+	const order = z.object({ lines: z.array(line), tags: z.array(z.string()) });
+
+	it('reads a list as the items it picks, the operators left out, and merged with another select', () => {
+		const sliced = { lines: { $slice: 2, $sort: { name: -1 }, name: true }, tags: { $slice: [1, 2] } } as const satisfies ZodSelect<typeof order>;
+		const isTyped: IsEqual<InferType<typeof order, typeof sliced>, { lines: { name: string }[], tags: string[] }> = true;
+		const isMerged: IsEqual<
+			InferMergedType<typeof order, [typeof sliced, { lines: { $slice: 2, $sort: { name: -1 }, sku: true } }]>,
+			{ lines: { name: string, sku: string }[], tags: string[] }
+		> = true;
+
+		assert.ok(isTyped);
+		assert.ok(isMerged);
+	});
+
+	it('takes the operators on a list of a union schema as a list of its own does', () => {
+		const dated = z.union([
+			z.object({ dates: z.array(z.date()), kind: z.literal('a'), pair: z.tuple([z.string(), z.string()]) }),
+			z.object({ kind: z.literal('b') })
+		]);
+		const party = z.union([
+			z.object({ kind: z.literal('entity'), lines: z.array(line) }),
+			z.object({ kind: z.literal('user'), tags: z.array(z.string()) })
+		]);
+		const select: ZodSelect<typeof dated, true> = { dates: { $sort: -1 } };
+		const picked: ZodSelect<typeof party, true> = { lines: { $filter: { name: 'a' }, name: true }, tags: { $sort: 1 } };
+
+		// @ts-expect-error a tuple
+		const tuple: ZodSelect<typeof dated, true> = { pair: { $slice: 1 } };
+		// @ts-expect-error a list of dates is sorted as values
+		const sorted: ZodSelect<typeof dated, true> = { dates: { $sort: { a: 1 } } };
+
+		assert.ok(select);
+		assert.ok(picked);
+		assert.ok(tuple);
+		assert.ok(sorted);
+	});
+});

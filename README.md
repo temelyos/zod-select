@@ -95,6 +95,43 @@ const user = find([
 
 ---
 
+## 📋 Choose and Order a List's Items
+
+On a list (an array, not a tuple), a select also takes `$filter`, `$sort` and `$slice`: which items come back, and in what order. They apply in that order: filtered, then sorted, then sliced.
+
+```ts
+const Schema = z.object({
+	orders: z.array(z.object({ number: z.string(), status: z.string(), total: z.number() })),
+	tags: z.array(z.string())
+});
+
+const select = {
+	orders: { $filter: { status: 'open' }, $slice: [0, 10], $sort: { total: -1 }, number: true },
+	tags: { $slice: 5, $sort: 1 }
+} as const satisfies ZodSelect<typeof Schema>;
+```
+
+zodselect types the operators and checks their shape on the wire; the library that reads the data applies them. It doesn't look inside `$filter`: validate a filter from outside yourself before running it.
+
+- On a list of objects, the operators sit beside the fields each item is read with. `$sort` orders by paths within each item (`{ total: -1, 'address.city': 1 }`).
+- On a list of values (strings, numbers, dates, lists), there are no fields: `$sort` is `1` or `-1`, and `$filter` is a condition on the value.
+- On a list of `z.custom` values, class instances, or objects with a function field, `$sort` takes either form; a class with private members sorts as values only.
+- `$slice` is the first `n` items, the last `-n`, or `[skip, n]`. Its type takes any numbers; the wire refuses a non-integer, `0`, a negative skip and a count below 1.
+- The operators alone, with no field beside them selected, read the items whole: `{ $slice: 5, total: false }` reads them as `{ $slice: 5 }` does.
+- The read type leaves the operators out: `orders` above reads as `{ number: string }[]`.
+
+What `$filter` takes is up to the library that runs it. Type it by augmenting `ListFilterOf`, for example with a query library's filter:
+
+```ts
+declare module 'zodselect' {
+	interface ListFilterOf<TItem> { filter: Filter<TItem> }
+}
+```
+
+Without it, `$filter` is a record of conditions for a list of objects and any value for a list of values.
+
+---
+
 ## 🧹 Mix Zod Schemas with Zod Selects
 
 You can mix plain field selections with Zod object schemas for flexible results:
@@ -248,6 +285,7 @@ const user = createUser({ firstName: true });
 - A schema select names the fields it declares. What it can't pick into is selected whole: a record, a loose object, a tuple, a transform, a union with a member that isn't an object, and a schema where it holds itself.
 - An object that isn't plain data, such as a class instance, is left whole.
 - The value passed in is never changed.
+- `added` can't give a list's operators, nor read a list that `select` gives operators unless `select` reads it the same way. Either throws, as does an operator given to a value that holds no list.
 
 Pass `select` as the caller gave it, never the merged select: merged, it names what was added too, so nothing is removed.
 
@@ -270,6 +308,7 @@ customer.address.city = 'Paris';    // type error, and throws ReadonlyPathError:
 - A key selected `true` is writable all the way down: it can be replaced, written within, deleted or defined.
 - A key selected by the keys within it is itself read-only, and writable only where those keys select. A key selected `false`, or left out, isn't selected.
 - A select of an array is a select of each element. `{ lines: { amount: true } }` lets each line's `amount` be written, but adding, removing or reordering lines needs `lines: true`.
+- A list's operators grant no write: `{ lines: { $slice: 5 } }` makes nothing writable, and beside fields only the fields are. `selectsOverlap` reads operators alone, or beside fields selected `false` or not at all, as the items whole. Operators given to a key that holds no list throw as that key is read; given to the value itself, at the call.
 - The select is checked against the value's type, so a misspelled key doesn't compile.
 - What the select doesn't name reads as stored, through read-only views: a write through one, through its property descriptor, a change of its prototype or a freeze is refused. A `Date` it doesn't name reads as itself, and its setters throw.
 - A view written into a selected key is written as the value it views, so the value never holds a view.

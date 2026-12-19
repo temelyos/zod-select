@@ -262,6 +262,35 @@ describe('.stripSelect()', () => {
 		assert.deepStrictEqual(stripSelect({ added: labelled, schema: treeSchema, select: { children: { name: true }, name: true }, value: tree }), { children: [{ name: 'Leaf' }], name: tree.name });
 	});
 
+	it('should read a field given a schema that holds itself, by a getter or a lazy, without walking into the schema', () => {
+		interface Labelled { children: Labelled[], label: string }
+
+		const labelled: z.ZodType<Labelled> = z.lazy(() => z.object({ children: z.array(labelled), label: z.string() }));
+		const tree = { children: [{ children: [], label: 'leaf', name: 'Leaf' }], label: 'root', name: 'Root' };
+
+		const stripped = { children: tree.children, label: 'root' };
+
+		assert.deepStrictEqual(stripSelect({ added: { name: true }, schema: treeSchema, select: { children: labelled, label: true }, value: tree }), stripped);
+		assert.deepStrictEqual(stripSelect({ added: { name: true }, schema: treeSchema, select: { children: treeSchema, label: true }, value: tree }), stripped);
+		assert.deepStrictEqual(stripSelect({ added: { name: true }, schema: treeSchema, select: { children: treeSchema.optional(), label: true }, value: tree }), stripped);
+	});
+
+	it('should read a schema select whose fields share a schema once, not once for each path to it', () => {
+		const started = performance.now();
+		let shared: z.ZodObject = z.object({ name: z.string() });
+
+		for (let depth = 0; depth < 15; depth++) {
+			shared = z.object({ x: shared, y: shared, z: shared });
+		}
+
+		const schema = z.object({ big: shared, id: z.string(), note: z.string() });
+		const value = { big: {}, id: '1', note: 'n' };
+
+		assert.deepStrictEqual(stripSelect({ added: { note: true }, schema, select: { big: shared, id: true }, value }), { big: {}, id: '1' });
+		assert.deepStrictEqual(stripSelect({ added: { big: shared }, schema, select: { id: true }, value }), { id: '1', note: 'n' });
+		assert.ok(performance.now() - started < 1000);
+	});
+
 	it('should stop at a schema built anew at every level, and at one that only wraps itself', () => {
 		const nest = (): z.ZodType<unknown> => z.lazy(() => z.array(nest()));
 		const wrapped: z.ZodType<unknown> = z.lazy(() => z.array(wrapped));
@@ -357,5 +386,70 @@ describe('.stripSelect()', () => {
 		});
 
 		assert.deepStrictEqual(value, user);
+	});
+
+	it('should leave a list given operators alone whole where the select added picks nothing in it', () => {
+		const value = stripSelect({
+			added: { email: true },
+			schema: userSchema,
+			select: [{ name: true, orders: { $filter: { total: { $in: [25] } } } }, { orders: { $slice: 5 } }],
+			value: user
+		});
+		const { email, ...expected } = user;
+
+		assert.ok(email);
+		assert.deepStrictEqual(value, expected);
+	});
+
+	it('should refuse a select added that reads whole a list the select gives operators', () => {
+		const select = { orders: { $slice: 1, number: true } } as const;
+
+		assert.throws(() => stripSelect({ added: { orders: true }, schema: userSchema, select, value: user }), /operators/);
+		assert.throws(() => stripSelect({ added: userSchema, schema: userSchema, select, value: user }), /operators/);
+	});
+
+	it('should read a list\'s operators beside fields selected false or not at all as given alone', () => {
+		const selects = [{ $slice: 5, total: false }, { $slice: 5, total: undefined }, { $slice: 5, number: false, total: false }] as const;
+		const withoutEmail = Object.fromEntries(Object.entries(user).filter(([key]) => key !== 'email'));
+
+		for (const orders of selects) {
+			assert.throws(() => stripSelect({ added: { orders: { total: true } }, schema: userSchema, select: { orders }, value: user }), /operators/);
+			assert.throws(() => stripSelect({ added: { orders: true }, schema: userSchema, select: { orders }, value: user }), /operators/);
+			assert.throws(() => stripSelect({ added: userSchema, schema: userSchema, select: { orders }, value: user }), /operators/);
+			assert.deepStrictEqual(stripSelect({ added: { email: true }, schema: userSchema, select: { name: true, orders }, value: user }), withoutEmail);
+		}
+	});
+
+	it('should refuse a select added that picks fields of a list the select gives operators alone', () => {
+		const schema = z.object({ items: z.array(z.object({ name: z.string(), sub: z.array(z.object({ a: z.string() })) })) });
+		const value = { items: [{ name: 'n', sub: [{ a: 'a' }] }] };
+
+		assert.throws(() => stripSelect({ added: { items: { name: true } }, schema, select: { items: { $slice: 1 } }, value }), /operators/);
+		assert.throws(() => stripSelect({ added: { items: { sub: { a: true } } }, schema, select: { items: { sub: { $slice: 1 } } }, value }), /operators/);
+		assert.throws(() => stripSelect({ added: { items: { sub: true } }, schema, select: [{ items: { $slice: 1 } }, { items: { name: true } }], value }), /operators/);
+	});
+
+	it('should refuse a list\'s operators in the select added, beside fields selected false too', () => {
+		const added = { orders: { $sort: { total: 1 }, total: true } } as const;
+
+		assert.throws(() => stripSelect({ added, schema: userSchema, select: { name: true }, value: user }), /operators/);
+		assert.throws(() => stripSelect({ added: { orders: { $slice: 1, total: false } }, schema: userSchema, select: { name: true }, value: user }), /operators/);
+	});
+
+	it('should refuse a list\'s operators at a value present and not a list, naming its path', () => {
+		const schema = z.object({ o: z.object({ secret: z.string() }), tags: z.array(z.string()).nullable() });
+		const value = { o: { secret: 'a' }, tags: null };
+
+		// @ts-expect-error an operator on an object
+		assert.throws(() => stripSelect({ added: { o: true }, schema, select: { o: { $sort: 1 } }, value }), /'o'/);
+		assert.throws(() => stripSelect({ added: { o: true }, schema, select: { o: { $sort: 1, secret: false } }, value }), /'o'/);
+		assert.deepStrictEqual(stripSelect({ added: { o: true }, schema, select: { tags: { $slice: 1 } }, value }), { tags: null });
+	});
+
+	it('should read a $-named field other than a list\'s operators as a field', () => {
+		const schema = z.object({ $type: z.string(), name: z.string(), note: z.string() });
+		const value = { $type: 't', name: 'n', note: 'o' };
+
+		assert.deepStrictEqual(stripSelect({ added: { $type: true, note: true }, schema, select: { name: true }, value }), { name: 'n' });
 	});
 });

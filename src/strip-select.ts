@@ -2,7 +2,7 @@ import { ZodIntersection, ZodType, ZodUnion } from 'zod';
 
 import { mergeSelectValue, SelectObject, SelectValue } from './select-object.js';
 import { InferMergedType, MultiSelect, ZodSelect } from './select.js';
-import { isZodArray, isZodLazy, isZodObject, isZodType, isZodUnion, unwrapWrapper } from './utilities.js';
+import { assertListOperatorsOnLists, holdsListOperator, isListOperator, isOperatorsOnly, isZodArray, isZodLazy, isZodObject, isZodType, isZodUnion, unwrapWrapper } from './utilities.js';
 
 /** A schema select as plain data, and whether reading it was cut short: at a schema holding itself, or at the limit of the path. */
 interface SchemaSelect {
@@ -99,7 +99,7 @@ function innerOf(schema: ZodType): undefined | ZodType {
 		return schema.def.element as ZodType;
 	}
 
-	return isZodLazy(schema) ? schema.def.getter() as ZodType : undefined;
+	return isZodLazy(schema) ? schema.def.getter() : undefined;
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -110,6 +110,11 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 	const prototype: unknown = Object.getPrototypeOf(value);
 
 	return (prototype === Object.prototype) || (prototype === null);
+}
+
+/** What each of the selects `kept` holds for `key`, as its own key only. */
+function keptAtKey(kept: readonly SelectValue[], key: string): SelectValue[] {
+	return kept.flatMap(part => ((part === true) ? [] : own(part, key) ?? []));
 }
 
 /** The selects of a union's or an intersection's members merged: everything if any of them is. */
@@ -126,7 +131,7 @@ function objectSelect(select: object): SelectObject {
 	const plain: SelectObject = {};
 
 	for (const [key, value] of Object.entries(select)) {
-		const field = fieldSelect(value);
+		const field = isListOperator(key) ? {} : fieldSelect(value);
 
 		if (field !== undefined) {
 			plain[key] = field;
@@ -141,17 +146,44 @@ function own(select: SelectObject, key: string): SelectValue | undefined {
 	return Object.hasOwn(select, key) ? select[key] : undefined;
 }
 
-/** A select, or a list of them merged, as plain data: everything for none, and for the model itself. */
-function plainSelect(select: unknown, schema: ZodType): SelectValue {
+/** A select, or each of a list of them, as plain data: everything for none, and for the model itself. */
+function plainSelects(select: unknown, schema: ZodType): SelectValue[] {
 	if (select === undefined) {
+		return [true];
+	}
+
+	return (Array.isArray(select) ? select as unknown[] : [select])
+		.flatMap(part => ((part === schema) ? true : fieldSelect(part)) ?? []);
+}
+
+/** What `select` reads of a value: a list's items whole where it gives the list operators alone, else its fields. */
+function readOf(select: SelectValue): SelectValue {
+	if ((select === true) || isOperatorsOnly(select)) {
 		return true;
 	}
 
-	return (Array.isArray(select) ? select as unknown[] : [select]).reduce<SelectValue>((merged, part) => {
-		const plain = (part === schema) ? true : fieldSelect(part);
+	return Object.fromEntries(Object.entries(select)
+		.flatMap(([key, value]) => (isListOperator(key) ? [] : [[key, readOf(value)]])));
+}
 
-		return (plain === undefined) ? merged : mergeSelectValue(merged, plain);
-	}, {});
+/**
+ * Whether `added` reads a list that the selects `kept` give operators other than they do, where none of them reads it
+ * whole: whole, or by fields where one gives operators alone.
+ */
+function readsOperatedListOtherwise(added: SelectValue, kept: readonly SelectValue[]): boolean {
+	if ((kept.length === 0) || kept.includes(true)) {
+		return false;
+	}
+
+	if (added === true) {
+		return kept.some(part => holdsListOperator(part));
+	}
+
+	if (kept.some(isOperatorsOnly)) {
+		return true;
+	}
+
+	return Object.entries(added).some(([key, value]) => readsOperatedListOtherwise(value, keptAtKey(kept, key)));
 }
 
 /**
@@ -240,7 +272,24 @@ function strip(value: unknown, added: SelectValue, kept: SelectValue): unknown {
 export function stripSelect<T extends ZodType<object> | ZodUnion, TSelect extends MultiSelect<T> = undefined>(
 	{ added, schema, select, value }: StripSelectOptions<T, TSelect>
 ): InferMergedType<T, TSelect> {
-	return strip(value, plainSelect(added, schema), plainSelect(select, schema)) as InferMergedType<T, TSelect>;
+	const addedSelect = plainSelects(added, schema).reduce(mergeSelectValue, {});
+	const kept = plainSelects(select, schema);
+	const selectParts = [select].flat();
+	const isOperated = selectParts.some(part => holdsListOperator(part));
+	const isAddedOperated = [added].flat().some(part => holdsListOperator(part));
+
+	for (const part of selectParts) {
+		assertListOperatorsOnLists(value, part);
+	}
+
+	if (isAddedOperated || (isOperated && readsOperatedListOtherwise(addedSelect, kept))) {
+		throw new Error('A select added to another can\'t give a list\'s operators, nor read a list the select gives them '
+			+ 'otherwise than it does: the read would choose other items than the select does.');
+	}
+
+	const keptSelect = (isOperated ? kept.map(readOf) : kept).reduce(mergeSelectValue, {});
+
+	return strip(value, addedSelect, keptSelect) as InferMergedType<T, TSelect>;
 }
 
 /** The schema select of a field or a select of its own, where a type holding no value is whole: what is there is kept. */

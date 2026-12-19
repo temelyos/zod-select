@@ -3,6 +3,7 @@ import { describe, it } from 'node:test';
 import { z, ZodError } from 'zod';
 
 import { type ExactRefineSchema, type RefinedValue, refineSchema, type RefineSchema, refineSchemaUnchecked } from './refine-schema.js';
+import { type InferType, type ZodSelect } from './select.js';
 import { type IsEqual } from './types.js';
 
 describe('.refineSchema()', () => {
@@ -634,5 +635,140 @@ describe('.refineSchemaUnchecked() with inherited key names', () => {
 
 		deepStrictEqual(Object.keys(refined.shape), ['a']);
 		deepStrictEqual(refined.parse({ a: 'x' }), { a: 'x' });
+	});
+});
+
+describe('list operators in a select', () => {
+	const order = z.object({
+		lines: z.array(z.object({ name: z.string(), price: z.number(), sku: z.string() })).optional(),
+		note: z.string(),
+		owner: z.object({ name: z.string() }),
+		tags: z.array(z.string())
+	});
+
+	it('takes $filter, $sort and $slice beside the fields of an object list, and reads the list as the picked items', () => {
+		const refined = refineSchema(order, { lines: { $filter: { name: 'a' }, $slice: [0, 2], $sort: { 'name': 1, 'price': -1 }, name: true } });
+		const lines = [{ name: 'a', price: 1, sku: 's' }];
+		const isTyped: IsEqual<z.output<typeof refined>, { lines?: undefined | { name: string }[] }> = true;
+
+		deepStrictEqual(refined.parse({ lines, note: 'n', owner: { name: 'o' }, tags: [] }), { lines: [{ name: 'a' }] });
+		assert.ok(isTyped);
+	});
+
+	it('takes the operators alone on a list of values, and reads the list whole', () => {
+		const refined = refineSchema(order, { tags: { $filter: 'a', $slice: -3, $sort: -1 } });
+		const isTyped: IsEqual<z.output<typeof refined>, { tags: string[] }> = true;
+
+		deepStrictEqual(refined.parse({ lines: [], note: 'n', owner: { name: 'o' }, tags: ['a', 'b'] }), { tags: ['a', 'b'] });
+		assert.ok(isTyped);
+	});
+
+	it('reads the items of an object list whole when the operators come alone', () => {
+		const refined = refineSchema(order, { lines: { $filter: { name: 'a' }, $slice: 1 } });
+		const lines = [{ name: 'a', price: 1, sku: 's' }];
+		const isTyped: IsEqual<z.output<typeof refined>, { lines?: undefined | { name: string, price: number, sku: string }[] }> = true;
+
+		deepStrictEqual(refined.parse({ lines, note: 'n', owner: { name: 'o' }, tags: [] }), { lines });
+		assert.ok(isTyped);
+	});
+
+	it('reads the items of an object list whole when the operators come beside fields selected false or not at all', () => {
+		const refined = refineSchema(order, { lines: { $slice: 1, name: false, price: undefined } });
+		const lines = [{ name: 'a', price: 1, sku: 's' }];
+		const isTyped: IsEqual<z.output<typeof refined>, { lines?: undefined | { name: string, price: number, sku: string }[] }> = true;
+
+		deepStrictEqual(refined.parse({ lines, note: 'n', owner: { name: 'o' }, tags: [] }), { lines });
+		assert.ok(isTyped);
+	});
+
+	it('takes the operators in an exact refine shape', () => {
+		const shape: ExactRefineSchema<typeof order, { lines: { $slice: 1, name: true } }> = { lines: { $slice: 1, name: true } };
+
+		assert.ok(shape);
+	});
+
+	it('types a list of class instances, and a list of lists, as a list of values', () => {
+		class Id {
+			constructor(private readonly hex: string) {}
+
+			toHexString(): string {
+				return this.hex;
+			}
+		}
+
+		class Code {
+			constructor(readonly value: string) {}
+
+			toString(): string {
+				return this.value;
+			}
+		}
+
+		const schema = z.object({
+			codes: z.array(z.instanceof(Code)),
+			ids: z.array(z.instanceof(Id)),
+			nested: z.array(z.array(z.object({ name: z.string() })))
+		});
+
+		assert.ok(refineSchema(schema, { codes: { $filter: { $in: [] }, $slice: 5, $sort: 1 }, ids: { $sort: 1 }, nested: { $slice: 1, $sort: -1 } }));
+		assert.ok(refineSchema(schema, { codes: { $sort: { value: 1 } } }));
+		// @ts-expect-error a list of instances is sorted as values
+		refineSchema(schema, { ids: { $sort: { hex: 1 } } });
+		// @ts-expect-error no field beside the operators of a list of lists
+		refineSchema(schema, { nested: { $slice: 1, name: true } });
+	});
+
+	it('takes the operators on a recursive list', () => {
+		interface Node { children: Node[], name: string }
+		const node: z.ZodType<Node> = z.object({ children: z.lazy(() => z.array(node)), name: z.string() });
+
+		assert.ok(refineSchema(node, { children: { $slice: 1, children: { $sort: { name: 1 }, name: true }, name: true } }));
+		// @ts-expect-error a misspelt field in a recursive list
+		refineSchema(node, { children: { $slice: 1, nmae: true } });
+	});
+
+	it('takes the operators on a list that may be null', () => {
+		const schema = z.object({ maybe: z.array(z.object({ name: z.string() })).nullable() });
+		const refined = refineSchema(schema, { maybe: { $slice: 1, name: true } });
+		const isTyped: IsEqual<z.output<typeof refined>, { maybe: null | { name: string }[] }> = true;
+
+		assert.ok(isTyped);
+	});
+
+	it('selects within items holding a function, and sorts them either way', () => {
+		const schema = z.object({ tasks: z.array(z.object({ name: z.string(), run: z.custom<() => void>() })) });
+		const refined = refineSchema(schema, { tasks: { name: true } });
+		const select: ZodSelect<typeof schema, true> = { tasks: { $sort: { name: 1 } } };
+		const sorted: ZodSelect<typeof schema, true> = { tasks: { $sort: -1 } };
+		const isTyped: IsEqual<z.output<typeof refined>, { tasks: { name: string }[] }> = true;
+		const isInferred: IsEqual<InferType<typeof schema, { tasks: { name: true } }>, { tasks: { name: string }[] }> = true;
+
+		assert.ok(select);
+		assert.ok(sorted);
+		assert.ok(isTyped);
+		assert.ok(isInferred);
+	});
+
+	it('refuses the operators on a field that is a list or an object, and by fields on a list of any', () => {
+		const line = z.object({ a: z.string() });
+		const schema = z.object({ anys: z.array(z.any()), listOrObject: z.union([z.array(line), line]) });
+
+		assert.ok(refineSchema(schema, { anys: { $sort: 1 } }));
+		// @ts-expect-error a list or an object
+		refineSchema(schema, { listOrObject: { $slice: 1 } });
+		// @ts-expect-error a list of any is sorted as values
+		refineSchema(schema, { anys: { $sort: { a: 1 } } });
+	});
+
+	it('reads a $sort key of an object, not a list, as its field', () => {
+		const schema = z.object({ o: z.object({ $sort: z.number(), secret: z.string() }) });
+
+		deepStrictEqual(refineSchema(schema, { o: { $sort: true } }).parse({ o: { $sort: 1, secret: 's' } }), { o: { $sort: 1 } });
+	});
+
+	it('reads a $-named field of an item as a field, not an operator', () => {
+		const schema = z.object({ items: z.array(z.object({ $type: z.string(), name: z.string() })) });
+
+		deepStrictEqual(refineSchema(schema, { items: { $type: true } }).parse({ items: [{ $type: 't', name: 'n' }] }), { items: [{ $type: 't' }] });
 	});
 });

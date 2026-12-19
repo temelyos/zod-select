@@ -1,7 +1,9 @@
 import { strict as assert } from 'assert';
 import { describe, it } from 'node:test';
+import { z } from 'zod';
 
 import { DeepReadonly, isPathSelected, ReadonlyExcept, readonlyExcept, ReadonlyPathError, selectsOverlap } from './readonly-except.js';
+import { ZodSelect } from './select.js';
 import { IsEqual } from './types.js';
 
 interface Address { city: string, country: string, location?: { lat: number, lng: number } }
@@ -70,6 +72,24 @@ describe('selectsOverlap()', () => {
 		assert.equal(selectsOverlap({ constructor: { name: true } }, { team: true }), false);
 		assert.equal(selectsOverlap({ constructor: { name: true } }, { constructor: true }), true);
 	});
+
+	it('should read a list\'s operators alone, or beside fields selected false or not at all, as its items whole, and beside fields as adding nothing', () => {
+		assert.equal(selectsOverlap({ lines: { $slice: 5 } }, { lines: true }), true);
+		assert.equal(selectsOverlap({ lines: { $filter: { amount: 5 } } }, { lines: { item: true } }), true);
+		assert.equal(selectsOverlap({ lines: { $filter: { amount: 5 }, item: true } }, { lines: { $filter: { amount: 5 }, note: true } }), false);
+		assert.equal(selectsOverlap({ lines: { $slice: 5, note: false } }, { lines: { item: true } }), true);
+		assert.equal(selectsOverlap({ lines: { item: true } }, { lines: { $slice: 5, note: undefined } }), true);
+	});
+
+	it('should take a simple ZodSelect of a schema with lists, operators and all', () => {
+		const schema = z.object({ name: z.string(), orders: z.array(z.object({ number: z.string() })), tags: z.array(z.string()) });
+		const select: ZodSelect<typeof schema, true> = { orders: { $filter: { number: 'a' }, $slice: 5 }, tags: { $sort: 1 } };
+		const value: z.output<typeof schema> = { name: 'n', orders: [{ number: 'a' }], tags: [] };
+
+		assert.equal(selectsOverlap(select, { name: true }), false);
+		assert.equal(isPathSelected(select, 'orders.0.number'), false);
+		assert.throws(() => Reflect.set(readonlyExcept(value, select).orders[0]!, 'number', 'b'), refused('orders.0.number'));
+	});
 });
 
 describe('isPathSelected()', () => {
@@ -106,9 +126,151 @@ describe('isPathSelected()', () => {
 		assert.equal(isPathSelected({ address: true }, '__proto__.__proto__.x'), false);
 		assert.equal(isPathSelected({ address: true }, 'constructor.name'), false);
 	});
+
+	it('should read a $-named key other than a list\'s operators as a key', () => {
+		assert.equal(isPathSelected({ $type: true }, '$type'), true);
+		assert.equal(selectsOverlap({ $type: true }, { $type: true }), true);
+	});
+
+	it('should read a list\'s operators as granting nothing: alone they select nothing, beside fields they are skipped', () => {
+		assert.equal(isPathSelected({ lines: { $filter: { amount: 5 } } }, 'lines.0.amount'), false);
+		assert.equal(isPathSelected({ lines: { $slice: 5 } }, 'lines.$[].amount'), false);
+		assert.equal(isPathSelected({ profile: { $sort: 1 } }, 'profile.name'), false);
+		assert.equal(isPathSelected({ lines: { $filter: { amount: true }, item: true } }, 'lines.$filter.amount'), false);
+		assert.equal(isPathSelected({ lines: { $filter: { amount: 5 }, item: true } }, 'lines.0.item'), true);
+		assert.equal(isPathSelected({ o: { $sort: true } }, 'o.secret'), false);
+		assert.equal(isPathSelected({ address: { $slice: 5 } }, 'address.city'), false);
+	});
 });
 
 describe('readonlyExcept()', () => {
+	it('should grant no write through a list\'s operators, alone or set after the view', () => {
+		const value = { lines: [{ a: 1 }, { a: 2 }], m: [[1], [2]] };
+		const select: { lines: { $slice?: 1, a?: false } } = { lines: { a: false } };
+		const view = readonlyExcept(value, select);
+
+		assert.throws(() => Reflect.set(readonlyExcept(value, { lines: { $slice: 1 } }).lines[1]!, 'a', 9), refused('lines.1.a'));
+		assert.throws(() => Reflect.set(readonlyExcept(value, { lines: { $filter: { a: 1 } } }).lines[1]!, 'a', 9), refused('lines.1.a'));
+		assert.throws(() => Reflect.set(readonlyExcept(value, { lines: { $filter: undefined } }).lines[1]!, 'a', 9), refused('lines.1.a'));
+		assert.throws(() => Reflect.set(readonlyExcept(value, { m: { $slice: 1 } }).m[0]!, '1', 3), refused('m.0.1'));
+		assert.throws(() => Reflect.set(readonlyExcept(value, { lines: { $slice: 1, a: false } }).lines[1]!, 'a', 9), refused('lines.1.a'));
+		delete select.lines.a;
+		select.lines.$slice = 1;
+		assert.throws(() => Reflect.set(view.lines[0]!, 'a', 9), refused('lines.0.a'));
+	});
+
+	it('should hand out one view of an item read twice, its list given operators beside fields', () => {
+		const view = readonlyExcept({ orders: [{ number: '1' }] }, { orders: { $sort: { number: 1 }, number: true } });
+
+		assert.equal(view.orders[0], view.orders[0]);
+	});
+
+	it('should read a select as it is at each write', () => {
+		const select: { orders: { note?: true, number?: true } } = { orders: { number: true } };
+		const view = readonlyExcept({ orders: [{ note: '', number: '1' }] }, select);
+
+		assert.ok(Reflect.set(view.orders[0]!, 'number', '2'));
+		delete select.orders.number;
+		select.orders.note = true;
+		assert.throws(() => Reflect.set(view.orders[0]!, 'number', '3'), refused('orders.0.number'));
+	});
+
+	it('should refuse, as it is read, a list\'s operators at a value present and not a list, naming its path', () => {
+		const absent: { lines: null | string[] } = { lines: null };
+
+		// @ts-expect-error an operator on the value itself
+		assert.throws(() => readonlyExcept({ secret: 'a' }, { $slice: 1 }), /''/);
+		// @ts-expect-error an operator on an object
+		assert.throws(() => readonlyExcept({ o: { secret: 'a' } }, { o: { $sort: 1 } }).o, /'o'/);
+		// @ts-expect-error an operator on an object within a list's item
+		assert.throws(() => readonlyExcept({ lines: [{ o: { secret: 'a' } }] }, { lines: { o: { $slice: 1 } } }).lines[0]!.o, /'lines\.0\.o'/);
+		assert.ok(readonlyExcept(absent, { lines: { $slice: 1 } }).lines === null);
+	});
+
+	it('should refuse a list\'s operators at a string or number, and read a select\'s own keys only', () => {
+		const loose: { [key: string]: unknown } = { n: 5, s: 'a' };
+		const ownProto: { [key: string]: unknown } = JSON.parse('{ "__proto__": { "$slice": 1 } }');
+
+		assert.throws(() => readonlyExcept(loose, { s: { $slice: 1 } }).s, /'s'/);
+		assert.throws(() => readonlyExcept(loose, { n: { $sort: 1 } }).n, /'n'/);
+		// @ts-expect-error an operator on a frozen string
+		assert.throws(() => Object.getOwnPropertyDescriptor(readonlyExcept(Object.freeze({ s: 'a' }), { s: { $slice: 1 } }), 's'), /'s'/);
+		assert.ok(readonlyExcept({}, ownProto));
+	});
+
+	it('should take a select that holds itself, as a tree is read', () => {
+		interface Tree { children: Tree[], name: string }
+		interface TreeSelect { readonly children: TreeSelect, name: true }
+
+		const select: TreeSelect = {
+			get children() {
+				return select;
+			},
+			name: true
+		};
+		const tree: Tree = { children: [{ children: [], name: 'leaf' }], name: 'root' };
+
+		readonlyExcept(tree, select).children[0]!.name = 'renamed';
+		assert.equal(tree.children[0]!.name, 'renamed');
+	});
+
+	it('should read a select only as far as the value is read: built anew at each level, or deeper than the stack', () => {
+		interface Nested { nested?: Nested }
+		interface Tree { children: Tree[], name: string }
+		interface TreeSelect { readonly children: TreeSelect, name: true }
+		type NestedSelect = true | { nested: NestedSelect };
+
+		const fresh = (): TreeSelect => ({
+			get children() {
+				return fresh();
+			},
+			name: true
+		});
+		const tree: Tree = { children: [{ children: [], name: 'leaf' }], name: 'root' };
+		let deep: NestedSelect = true;
+
+		for (let depth = 0; depth < 20_000; depth++) {
+			deep = { nested: deep };
+		}
+
+		readonlyExcept(tree, fresh()).children[0]!.name = 'renamed';
+		assert.equal(tree.children[0]!.name, 'renamed');
+		assert.ok(readonlyExcept<Nested, NestedSelect>({ nested: { nested: {} } }, deep));
+	});
+
+	it('should take a list\'s operators in a select that holds itself over a value that holds itself', () => {
+		interface Linked { items: number[], readonly next: Linked }
+		interface LinkedSelect { items: { $sort: 1 }, readonly next: LinkedSelect }
+
+		const linked: Linked = {
+			items: [3, 1],
+			get next() {
+				return linked;
+			}
+		};
+		const select: LinkedSelect = {
+			items: { $sort: 1 },
+			get next() {
+				return select;
+			}
+		};
+
+		assert.equal(readonlyExcept(linked, select).next.next.items[0], 3);
+	});
+
+	it('should read no item of a list the select gives no operators', () => {
+		let reads = 0;
+		const lines = [{ a: 1 }];
+
+		Object.defineProperty(lines, 0, { get: () => {
+			reads += 1;
+
+			return { a: 1 };
+		} });
+		readonlyExcept({ lines }, { lines: { a: true } });
+		assert.equal(reads, 0);
+	});
+
 	it('should write into the value where the select selects it, at any depth', () => {
 		const value = customer();
 		const view = readonlyExcept(value, { address: { location: true }, notes: true });
@@ -255,7 +417,16 @@ describe('readonlyExcept()', () => {
 		const view = readonlyExcept(frozen, { notes: true });
 
 		assert.equal(view.address, frozen.address);
+		assert.equal(Object.getOwnPropertyDescriptor(view, 'address')!.value, frozen.address);
 		assert.equal(view.notes, 'Frozen');
+	});
+
+	it('should refuse a write through the descriptor of a sealed value\'s property', () => {
+		const value = { sealed: Object.seal({ address: { ...stored.address } }) };
+		const view = readonlyExcept(value, {});
+
+		assert.throws(() => Reflect.set(Object.getOwnPropertyDescriptor(view.sealed, 'address')!.value as Address, 'city', 'Paris'), refused('sealed.address.city'));
+		assert.equal(value.sealed.address.city, stored.address.city);
 	});
 
 	it('should write through a select of the whole value, keeping views out of it', () => {
