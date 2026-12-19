@@ -636,3 +636,54 @@ describe('.refineSchemaUnchecked() with inherited key names', () => {
 		deepStrictEqual(refined.parse({ a: 'x' }), { a: 'x' });
 	});
 });
+
+describe('list operators in a select', () => {
+	const order = z.object({
+		lines: z.array(z.object({ name: z.string(), price: z.number(), sku: z.string() })).optional(),
+		note: z.string(),
+		owner: z.object({ name: z.string() }),
+		tags: z.array(z.string())
+	});
+
+	it('takes $filter, $sort and $slice beside the fields of an object list, and reads the list as the picked items', () => {
+		const refined = refineSchema(order, { lines: { $filter: { name: 'a' }, $slice: [0, 2], $sort: { 'name': 1, 'price': -1 }, name: true } });
+		const lines = [{ name: 'a', price: 1, sku: 's' }];
+		const isTyped: IsEqual<z.output<typeof refined>, { lines?: undefined | { name: string }[] }> = true;
+
+		deepStrictEqual(refined.parse({ lines, note: 'n', owner: { name: 'o' }, tags: [] }), { lines: [{ name: 'a' }] });
+		assert.ok(isTyped);
+	});
+
+	it('takes the operators alone on a list of values, and reads the list whole', () => {
+		const refined = refineSchema(order, { tags: { $filter: 'a', $slice: -3, $sort: -1 } });
+		const isTyped: IsEqual<z.output<typeof refined>, { tags: string[] }> = true;
+
+		deepStrictEqual(refined.parse({ lines: [], note: 'n', owner: { name: 'o' }, tags: ['a', 'b'] }), { tags: ['a', 'b'] });
+		assert.ok(isTyped);
+	});
+
+	it('leaves the operators out of the value it picks, as a type', () => {
+		interface Shape { lines: { $slice: 2, sku: true } }
+		const isTyped: IsEqual<RefinedValue<z.output<typeof order>, Shape>, { lines?: undefined | { sku: string }[] }> = true;
+
+		assert.ok(isTyped);
+	});
+
+	it('refuses an operator on a field that is not a list, a misspelt operator and a misspelt field beside operators', () => {
+		// @ts-expect-error an operator on an object
+		refineSchema(order, { owner: { $slice: 1, name: true } });
+		// @ts-expect-error an operator on a value
+		refineSchema(order, { note: { $slice: 1 } });
+		// @ts-expect-error a misspelt operator
+		refineSchema(order, { lines: { $silce: 1, name: true } });
+		// @ts-expect-error a misspelt field beside operators
+		refineSchema(order, { lines: { $slice: 1, nmae: true } });
+		// @ts-expect-error a $sort of a list of values is an order, not fields
+		refineSchema(order, { tags: { $sort: { name: 1 } } });
+		// @ts-expect-error a $slice is a count or a [skip, count]
+		refineSchema(order, { tags: { $slice: [0, 1, 2] } });
+
+		const shape: ExactRefineSchema<typeof order, { lines: { $slice: 1, name: true } }> = { lines: { $slice: 1, name: true } };
+		assert.ok(shape);
+	});
+});
