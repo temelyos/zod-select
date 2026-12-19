@@ -17,6 +17,7 @@ class Code {
 
 const line = z.object({ name: z.string(), qty: z.number() });
 const schema = z.object({
+	arrRec: z.array(z.record(z.string(), z.number())),
 	codes: z.array(z.instanceof(Code)),
 	count: z.number(),
 	dates: z.array(z.date()),
@@ -32,6 +33,7 @@ const schema = z.object({
 	optionalLines: z.array(line).optional(),
 	owner: line,
 	pair: z.tuple([z.string(), z.number()]),
+	recItems: z.array(z.record(z.string(), line)),
 	record: z.record(z.string(), line),
 	rest: z.tuple([z.string()], z.number()),
 	strings: z.array(z.string()),
@@ -51,6 +53,7 @@ type Value = z.output<Schema>;
 describe('list operators, as types', () => {
 	it('are accepted on every list: of objects, values, dates, instances and items with a function, wrapped, nested or in a variant', () => {
 		const full: ZodSelect<Schema> = {
+			arrRec: { k: true },
 			codes: { $sort: { value: 1 } },
 			dates: { $slice: [1, 2], $sort: -1 },
 			groups: { lines: { $slice: 1, name: true } },
@@ -61,10 +64,12 @@ describe('list operators, as types', () => {
 			nullableLines: { $slice: 1 },
 			numbers: { $filter: 3, $sort: 1 },
 			optionalLines: { $sort: { name: 1 }, qty: true },
+			recItems: { k: { name: true } },
 			strings: { $filter: 'a', $slice: 5, $sort: -1 },
 			tasks: { $sort: -1 }
 		};
 		const simple: ZodSelect<Schema, true> = {
+			arrRec: { k: true },
 			codes: { $sort: { value: 1 } },
 			dates: { $slice: [1, 2], $sort: -1 },
 			groups: { lines: { $slice: 1, name: true } },
@@ -75,10 +80,12 @@ describe('list operators, as types', () => {
 			nullableLines: { $slice: 1 },
 			numbers: { $filter: 3, $sort: 1 },
 			optionalLines: { $sort: { name: 1 }, qty: true },
+			recItems: { k: { name: true } },
 			strings: { $filter: 'a', $slice: 5, $sort: -1 },
 			tasks: { $sort: -1 }
 		};
 		const plain: SelectOf<Value> = {
+			arrRec: { k: true },
 			codes: { $sort: { value: 1 } },
 			dates: { $slice: [1, 2], $sort: -1 },
 			groups: { lines: { $slice: 1, name: true } },
@@ -89,6 +96,7 @@ describe('list operators, as types', () => {
 			nullableLines: { $slice: 1 },
 			numbers: { $filter: 3, $sort: 1 },
 			optionalLines: { $sort: { name: 1 }, qty: true },
+			recItems: { k: { name: true } },
 			strings: { $filter: 'a', $slice: 5, $sort: -1 },
 			tasks: { $sort: -1 }
 		};
@@ -138,6 +146,10 @@ describe('list operators, as types', () => {
 		assert.ok(((select: ZodSelect<Schema>) => select)({ twoLists: { $slice: 1 } }));
 		// @ts-expect-error a $slice not a number
 		assert.ok(((select: ZodSelect<Schema>) => select)({ lines: { $slice: 'x' } }));
+		// @ts-expect-error a $slice of three numbers
+		assert.ok(((select: ZodSelect<Schema>) => select)({ strings: { $slice: [0, 1, 2] } }));
+		// @ts-expect-error a $filter of a list of objects not conditions by field
+		assert.ok(((select: ZodSelect<Schema>) => select)({ lines: { $filter: 'a' } }));
 		// @ts-expect-error a $sort of values neither 1 nor -1
 		assert.ok(((select: ZodSelect<Schema>) => select)({ strings: { $sort: 2 } }));
 		// @ts-expect-error a $sort of paths neither 1 nor -1
@@ -177,6 +189,10 @@ describe('list operators, as types', () => {
 		assert.ok(((select: ZodSelect<Schema, true>) => select)({ twoLists: { $slice: 1 } }));
 		// @ts-expect-error a $slice not a number
 		assert.ok(((select: ZodSelect<Schema, true>) => select)({ lines: { $slice: 'x' } }));
+		// @ts-expect-error a $slice of three numbers
+		assert.ok(((select: ZodSelect<Schema, true>) => select)({ strings: { $slice: [0, 1, 2] } }));
+		// @ts-expect-error a $filter of a list of objects not conditions by field
+		assert.ok(((select: ZodSelect<Schema, true>) => select)({ lines: { $filter: 'a' } }));
 		// @ts-expect-error a $sort of values neither 1 nor -1
 		assert.ok(((select: ZodSelect<Schema, true>) => select)({ strings: { $sort: 2 } }));
 		// @ts-expect-error a $sort of paths neither 1 nor -1
@@ -218,6 +234,10 @@ describe('list operators, as types', () => {
 		refineSchema(schema, { twoLists: { $slice: 1 } });
 		// @ts-expect-error a $slice not a number
 		refineSchema(schema, { lines: { $slice: 'x' } });
+		// @ts-expect-error a $slice of three numbers
+		refineSchema(schema, { strings: { $slice: [0, 1, 2] } });
+		// @ts-expect-error a $filter of a list of objects not conditions by field
+		refineSchema(schema, { lines: { $filter: 'a' } });
 		// @ts-expect-error a $sort of values neither 1 nor -1
 		refineSchema(schema, { strings: { $sort: 2 } });
 		// @ts-expect-error a $sort of paths neither 1 nor -1
@@ -259,6 +279,10 @@ describe('list operators, as types', () => {
 		assert.ok(((select: SelectOf<Value>) => select)({ twoLists: { $slice: 1 } }));
 		// @ts-expect-error a $slice not a number
 		assert.ok(((select: SelectOf<Value>) => select)({ lines: { $slice: 'x' } }));
+		// @ts-expect-error a $slice of three numbers
+		assert.ok(((select: SelectOf<Value>) => select)({ strings: { $slice: [0, 1, 2] } }));
+		// @ts-expect-error a $filter of a list of objects not conditions by field
+		assert.ok(((select: SelectOf<Value>) => select)({ lines: { $filter: 'a' } }));
 		// @ts-expect-error a $sort of values neither 1 nor -1
 		assert.ok(((select: SelectOf<Value>) => select)({ strings: { $sort: 2 } }));
 		// @ts-expect-error a $sort of paths neither 1 nor -1

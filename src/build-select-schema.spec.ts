@@ -534,10 +534,13 @@ describe('.buildSelectSchema() with list operators', () => {
 		assert.ok(lists.safeParse({ ids: { $sort: { hex: 1 } } }).success);
 	});
 
-	it('takes a list of objects with a function field by either form of $sort', () => {
-		const lists = buildSelectSchema(z.object({ tasks: z.array(z.object({ name: z.string(), run: z.function() })) }));
+	it('takes a list of objects with a function or custom field by either form of $sort', () => {
+		const lists = buildSelectSchema(z.object({
+			customs: z.array(z.object({ name: z.string(), run: z.custom<() => void>() })),
+			tasks: z.array(z.object({ name: z.string(), run: z.function() }))
+		}));
 
-		assert.ok(lists.safeParse({ tasks: { $sort: -1 } }).success);
+		assert.ok(lists.safeParse({ customs: { $sort: -1 }, tasks: { $sort: -1 } }).success);
 		assert.ok(lists.safeParse({ tasks: { $slice: 1, $sort: { name: 1 }, name: true } }).success);
 	});
 

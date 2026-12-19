@@ -1,5 +1,5 @@
 import { type ListOperators } from './refine-schema.js';
-import { assertListOperatorsOnLists, isKeyed, itemFields } from './utilities.js';
+import { assertListOperatorsOnLists, isKeyed, isListOperator, itemFields } from './utilities.js';
 
 /** The keys `T` declares, its index signature left out. */
 type DeclaredKeys<T> = keyof { [K in keyof T as string extends K ? never : number extends K ? never : symbol extends K ? never : K]: 0 };
@@ -75,9 +75,6 @@ export class ReadonlyPathError extends TypeError {
 	}
 }
 
-/** The select of each item of a list, by the list's select. */
-const itemSelects = new WeakMap<object, PlainSelect>();
-
 /** The target of each view handed out, so a view written into a value is written as what it views. */
 const targets = new WeakMap<object, object>();
 
@@ -109,7 +106,8 @@ function dateHandler(path: string): ProxyHandler<Date> {
 /**
  * Whether `path`, a dotted path as an update statement names one, is within `select`: at or below a key it selects
  * whole. A segment the select doesn't name that is an array's index or positional one (`0`, `$`, `$[]`, `$[name]`) is
- * skipped, as a select of an array is a select of each element; one the select names is read as its key.
+ * skipped, as a select of an array is a select of each element; one the select names is read as its key. A list's
+ * operators grant nothing: a select of them alone selects nothing, and a segment naming one is skipped.
  */
 export function isPathSelected(select: PlainSelect, path: string): boolean {
 	let node: PlainSelect | undefined = select;
@@ -118,11 +116,10 @@ export function isPathSelected(select: PlainSelect, path: string): boolean {
 		if (node === true) return true;
 		if (typeof node !== 'object') return false;
 
-		const next = selectAt(node, segment);
+		const next: PlainSelect | undefined = isListOperator(segment) ? undefined : selectAt(node, segment);
 
 		if (next !== undefined) node = next;
-		else if (/^\d+$/.test(segment) || segment.startsWith('$')) node = itemsSelect(node);
-		else return false;
+		else if (!/^\d+$/.test(segment) && !segment.startsWith('$')) return false;
 	}
 
 	return node === true;
@@ -143,16 +140,9 @@ function isSelecting(select: PlainSelect | undefined): boolean {
 
 /** What a list's select selects of each item, or a select of anything else read as one. */
 function itemsSelect(select: PlainSelect | undefined): PlainSelect | undefined {
-	if (typeof select !== 'object') return select;
+	if (typeof select !== 'object' || !Object.keys(select).some(key => isListOperator(key))) return select;
 
-	let items = itemSelects.get(select);
-
-	if (items === undefined) {
-		items = itemFields(select);
-		itemSelects.set(select, items);
-	}
-
-	return items;
+	return itemFields(select);
 }
 
 function objectHandler(select: PlainSelect | undefined, path: string, isArray: boolean): ProxyHandler<object> {

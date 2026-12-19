@@ -85,7 +85,7 @@ describe('selectsOverlap()', () => {
 		const value: z.output<typeof schema> = { name: 'n', orders: [{ number: 'a' }], tags: [] };
 
 		assert.equal(selectsOverlap(select, { name: true }), false);
-		assert.equal(isPathSelected(select, 'orders.0.number'), true);
+		assert.equal(isPathSelected(select, 'orders.0.number'), false);
 		assert.ok(Reflect.set(readonlyExcept(value, select).orders[0]!, 'number', 'b'));
 		assert.equal(value.orders[0]!.number, 'b');
 	});
@@ -131,16 +131,38 @@ describe('isPathSelected()', () => {
 		assert.equal(selectsOverlap({ $type: true }, { $type: true }), true);
 	});
 
-	it('should read a list\'s operators alone as selecting its items whole only past an index', () => {
-		assert.equal(isPathSelected({ lines: { $filter: { amount: 5 } } }, 'lines.0.amount'), true);
-		assert.equal(isPathSelected({ lines: { $slice: 5 } }, 'lines.$[].amount'), true);
-		assert.equal(isPathSelected({ lines: { $filter: { amount: 5 }, item: true } }, 'lines.0.amount'), false);
+	it('should read a list\'s operators as granting nothing: alone they select nothing, beside fields they are skipped', () => {
+		assert.equal(isPathSelected({ lines: { $filter: { amount: 5 } } }, 'lines.0.amount'), false);
+		assert.equal(isPathSelected({ lines: { $slice: 5 } }, 'lines.$[].amount'), false);
+		assert.equal(isPathSelected({ profile: { $sort: 1 } }, 'profile.name'), false);
+		assert.equal(isPathSelected({ lines: { $filter: { amount: true }, item: true } }, 'lines.$filter.amount'), false);
+		assert.equal(isPathSelected({ lines: { $filter: { amount: 5 }, item: true } }, 'lines.0.item'), true);
 		assert.equal(isPathSelected({ o: { $sort: true } }, 'o.secret'), false);
 		assert.equal(isPathSelected({ address: { $slice: 5 } }, 'address.city'), false);
+	});
+
+	it('should read a select as it is at each use', () => {
+		const select: { orders: { note?: true, total?: true } } = { orders: { total: true } };
+
+		assert.equal(isPathSelected(select, 'orders.0.total'), true);
+		delete select.orders.total;
+		select.orders.note = true;
+		assert.equal(isPathSelected(select, 'orders.0.total'), false);
+		assert.equal(isPathSelected(select, 'orders.0.note'), true);
 	});
 });
 
 describe('readonlyExcept()', () => {
+	it('should read a select as it is at each write', () => {
+		const select: { orders: { note?: true, number?: true } } = { orders: { number: true } };
+		const view = readonlyExcept({ orders: [{ note: '', number: '1' }] }, select);
+
+		assert.ok(Reflect.set(view.orders[0]!, 'number', '2'));
+		delete select.orders.number;
+		select.orders.note = true;
+		assert.throws(() => Reflect.set(view.orders[0]!, 'number', '3'), refused('orders.0.number'));
+	});
+
 	it('should refuse a list\'s operators at a value present and not a list, naming its path', () => {
 		const absent: { lines: null | string[] } = { lines: null };
 

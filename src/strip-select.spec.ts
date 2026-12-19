@@ -408,6 +408,7 @@ describe('.stripSelect()', () => {
 
 		// @ts-expect-error an operator on an object
 		assert.throws(() => stripSelect({ added: { o: true }, schema, select: { o: { $sort: 1 } }, value }), /'o'/);
+		assert.throws(() => stripSelect({ added: { o: true }, schema, select: { o: { $sort: 1, secret: false } }, value }), /'o'/);
 		assert.deepStrictEqual(stripSelect({ added: { o: true }, schema, select: { tags: { $slice: 1 } }, value }), { tags: null });
 	});
 

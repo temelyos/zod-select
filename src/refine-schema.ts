@@ -265,6 +265,7 @@ type RefineType<T, TIsSimple extends boolean> =
 								| (IsList<T> extends true ? ListOperators<U> : never) | Refinement<Zodify<T>, TIsSimple>
 								: Refinement<Zodify<T>, TIsSimple>
 									| (RefineObject<ItemObjects<U>, TIsSimple> & (IsList<T> extends true ? ListOperators<U> : unknown))
+									| (string extends keyof ItemObjects<U> ? RefineObject<ItemObjects<U>, TIsSimple> : never)
 							: Exclude<T, null | undefined> extends object
 								? IsJsonType<
 									Exclude<T, null | undefined>,

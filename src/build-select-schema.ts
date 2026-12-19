@@ -17,10 +17,13 @@ export type BasicSelect =
 type Clause = ZodOptional<ZodBoolean> | ZodOptional<ZodUnion<readonly [ZodBoolean, BasicSelect | ListSelect]>>;
 
 /**
- * What a list's items are, as its select reads them: custom values a select can't see into, lists or tuples, objects
- * with a function field, other objects or records, unknown values, or other values.
+ * What a list's items can be, as its select reads them: objects or records, objects with a function or custom field,
+ * lists or tuples, custom values a select can't see into, unknown values, or other values. A union's items are the
+ * first of these that any of its members is.
  */
-type ListKind = 'customs' | 'lists' | 'methods' | 'objects' | 'unknowns' | 'values';
+const LIST_KINDS = ['objects', 'methods', 'lists', 'customs', 'unknowns', 'values'] as const;
+
+type ListKind = (typeof LIST_KINDS)[number];
 
 /** A list's select: its items' fields and its operators, or for a list of lists, its items' fields or its operators. */
 type ListSelect = ZodObject | ZodUnion<readonly [ZodType, ZodObject]>;
@@ -30,9 +33,6 @@ const listClauses = new WeakMap<ZodType, Clause | ZodLazy<Clause>>();
 
 /** The kind of items each list select reads, kept so merging a union's variants keeps operators only where all agree. */
 const listKinds = new WeakMap<ZodType, ListKind>();
-
-/** Which kind a union's items are, by its members': the first of these that any member is. */
-const LIST_KINDS: readonly ListKind[] = ['objects', 'methods', 'lists', 'customs', 'unknowns', 'values'];
 
 /** An order: ascending or descending. */
 const listOrder = z.literal([-1, 1]);
@@ -177,7 +177,8 @@ function buildSelect(
 	}
 
 	if (schema.def.type === 'union') {
-		types = ((schema as ZodUnion).def.options as ZodType[]).filter(option => !['null', 'undefined'].includes(option.def.type));
+		types = ((schema as ZodUnion).def.options as ZodType[])
+			.filter(option => !['null', 'undefined'].includes(option.def.type));
 
 		if (types.length === 1) {
 			return buildSelect(types[0]!, cache);
@@ -259,7 +260,7 @@ function listKind(element: ZodType): ListKind {
 		return 'lists';
 	}
 
-	if (isZodObject(inner) && Object.values(inner.shape).some(field => getInnerType(field).def.type === 'function')) {
+	if (isZodObject(inner) && Object.values(inner.shape).some(field => ['custom', 'function'].includes(getInnerType(field).def.type))) {
 		return 'methods';
 	}
 
@@ -341,7 +342,10 @@ function mergeKeySelects(selects: (Clause | ZodLazy<Clause>)[]): Clause | ZodLaz
  */
 function mergeSelects(selects: (Clause | ZodLazy<Clause>)[], isListKept: boolean): Clause | ZodLazy<Clause> {
 	if (selects.some(select => isZodLazy(select))) {
-		return z.lazy(() => mergeClauses(selects.map(select => (isZodLazy(select) ? select.def.getter() : select)), isListKept));
+		return z.lazy(() => mergeClauses(
+			selects.map(select => (isZodLazy(select) ? select.def.getter() : select)),
+			isListKept
+		));
 	}
 
 	return mergeClauses(selects as Clause[], isListKept);

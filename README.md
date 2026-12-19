@@ -115,7 +115,7 @@ zodselect types the operators and checks their shape on the wire; the library th
 
 - On a list of objects, the operators sit beside the fields each item is read with. `$sort` orders by paths within each item (`{ total: -1, 'address.city': 1 }`).
 - On a list of values (strings, numbers, dates, lists), there are no fields: `$sort` is `1` or `-1`, and `$filter` is a condition on the value.
-- On a list of class instances or `z.custom` values, which zodselect can't see into, `$sort` takes either form.
+- On a list of `z.custom` values, class instances, or objects with a function field, `$sort` takes either form; a class with private members sorts as values only.
 - `$slice` is the first `n` items, the last `-n`, or `[skip, n]`. Its type takes any numbers; the wire refuses a non-integer, a negative skip and a count of zero.
 - The operators alone, with no field beside them, read the items whole.
 - The read type leaves the operators out: `orders` above reads as `{ number: string }[]`.

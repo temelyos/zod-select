@@ -276,8 +276,10 @@ export function stripSelect<T extends ZodType<object> | ZodUnion, TSelect extend
 	const addedSelect = plainSelect(added, schema);
 	const kept = plainSelects(select, schema);
 
-	for (const part of kept) {
-		assertListOperatorsOnLists(value, part);
+	for (const part of [select].flat()) {
+		if (!isZodType(part)) {
+			assertListOperatorsOnLists(value, part);
+		}
 	}
 
 	if (holdsListOperator(addedSelect) || readsOperatedListWhole(addedSelect, kept)) {

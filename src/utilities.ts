@@ -61,7 +61,7 @@ export function isListOperator(key: string): boolean {
 
 /** Whether `select` gives a list operators alone, and no field: it reads the list's items whole. */
 export function isOperatorsOnly(select: unknown): boolean {
-	if ((typeof select !== 'object') || (select === null)) {
+	if (!isKeyed(select)) {
 		return false;
 	}
 
