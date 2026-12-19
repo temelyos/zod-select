@@ -449,6 +449,9 @@ describe('.buildSelectSchema() with list operators', () => {
 	it('accepts the operators alone on a list of values, $filter any value and $sort an order', () => {
 		assert.deepEqual(select.parse({ tags: { $filter: 'a', $slice: 3, $sort: -1 } }), { tags: { $filter: 'a', $slice: 3, $sort: -1 } });
 		assert.ok(select.safeParse({ tags: true }).success);
+		assert.ok(select.safeParse({ tags: { $slice: 2 } }).success);
+		assert.ok(select.safeParse({ tags: { $sort: -1 } }).success);
+		assert.ok(buildSelectSchema(z.object({ dates: z.array(z.date()) })).safeParse({ dates: { $sort: -1 } }).success);
 	});
 
 	it('refuses an operator on a field that is not a list, and any other $ key', () => {
@@ -461,10 +464,64 @@ describe('.buildSelectSchema() with list operators', () => {
 	it('refuses a malformed operator', () => {
 		assert.ok(!select.safeParse({ lines: { $filter: 'a' } }).success);
 		assert.ok(!select.safeParse({ lines: { $sort: { name: 2 } } }).success);
-		assert.ok(!select.safeParse({ tags: { $sort: { name: 1 } } }).success);
-		assert.ok(!select.safeParse({ tags: { $slice: 1.5 } }).success);
-		assert.ok(!select.safeParse({ tags: { $slice: [-1, 2] } }).success);
-		assert.ok(!select.safeParse({ tags: { $slice: [1, 0] } }).success);
-		assert.ok(!select.safeParse({ tags: { $slice: [1, 2, 3] } }).success);
+		assert.ok(!select.safeParse({ tags: { $filter: 'a', $sort: { name: 1 } } }).success);
+		assert.ok(!select.safeParse({ tags: { $filter: 'a', $slice: 1.5 } }).success);
+		assert.ok(!select.safeParse({ tags: { $filter: 'a', $slice: [-1, 2] } }).success);
+		assert.ok(!select.safeParse({ tags: { $filter: 'a', $slice: [1, 0] } }).success);
+		assert.ok(!select.safeParse({ tags: { $filter: 'a', $slice: [1, 2, 3] } }).success);
+	});
+
+	it('accepts the operators beside the keys of a list of records, and refuses an operator name as one of its keys', () => {
+		const records = buildSelectSchema(z.object({ records: z.array(z.record(z.string(), z.number())), values: z.array(z.unknown()) }));
+
+		assert.ok(records.safeParse({ records: { $slice: 1, $sort: { k: -1 }, k: true } }).success);
+		assert.ok(records.safeParse({ values: { $filter: 'a', $sort: -1 } }).success);
+		assert.ok(!records.safeParse({ records: { $slice: false, $sort: true } }).success);
+		assert.ok(!records.safeParse({ values: { $slice: true } }).success);
+		assert.ok(!records.safeParse({ values: { $sort: { a: { b: true } } } }).success);
+	});
+
+	it('takes a list of class instances, and a list of lists, as a list of values', () => {
+		class Id {
+			constructor(readonly hex: string) {}
+		}
+
+		const lists = buildSelectSchema(z.object({ ids: z.array(z.instanceof(Id)), nested: z.array(z.array(line)) }));
+
+		assert.ok(lists.safeParse({ ids: { $filter: 'a', $sort: 1 }, nested: { $slice: 2, $sort: -1 } }).success);
+		assert.ok(!lists.safeParse({ ids: { $sort: { hex: 1 } } }).success);
+		assert.ok(!lists.safeParse({ nested: { $slice: 2, name: true } }).success);
+	});
+
+	it('refuses the operators on a tuple and on a field that is a list or an object', () => {
+		const fields = buildSelectSchema(z.object({ either: z.union([z.array(line), line]), pair: z.tuple([z.string(), z.number()]) }));
+
+		assert.ok(!fields.safeParse({ pair: { $slice: 1 } }).success);
+		assert.ok(!fields.safeParse({ either: { $slice: 1 } }).success);
+		assert.ok(fields.safeParse({ either: { name: true } }).success);
+	});
+
+	it('accepts the operators on a list every variant of a union has', () => {
+		const party = buildSelectSchema(z.union([
+			z.object({ kind: z.literal('a'), lines: z.array(line) }),
+			z.object({ kind: z.literal('b'), lines: z.array(z.object({ name: z.string() })) })
+		]));
+
+		assert.ok(party.safeParse({ lines: { $slice: 1, name: true } }).success);
+	});
+
+	it('accepts the operators on a recursive list', () => {
+		interface Node { children: Node[], name: string }
+		const node: ZodType<Node> = z.object({ children: z.lazy(() => z.array(node)), name: z.string() });
+		const nodes = buildSelectSchema(node);
+
+		assert.ok(nodes.safeParse({ children: { $slice: 1, children: { $sort: { name: 1 }, name: true }, name: true } }).success);
+		assert.ok(!nodes.safeParse({ children: { children: { $limit: 1 } } }).success);
+	});
+
+	it('reads a $-named field of an item as a field', () => {
+		const items = buildSelectSchema(z.object({ items: z.array(z.object({ $type: z.string() })) }));
+
+		assert.ok(items.safeParse({ items: { $slice: 1, $type: true } }).success);
 	});
 });

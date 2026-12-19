@@ -112,6 +112,11 @@ describe('isPathSelected()', () => {
 		assert.equal(isPathSelected({ address: true }, 'constructor.name'), false);
 	});
 
+	it('should read a $-named key other than a list\'s operators as a key', () => {
+		assert.equal(isPathSelected({ $type: true }, '$type'), true);
+		assert.equal(selectsOverlap({ $type: true }, { $type: true }), true);
+	});
+
 	it('should read a list\'s operators as no keys of the select, and alone as selecting its items whole', () => {
 		assert.equal(isPathSelected({ lines: { $filter: { amount: true }, item: true } }, 'lines.$filter.amount'), false);
 		assert.equal(isPathSelected({ lines: { $filter: { amount: true } } }, 'lines.0.amount'), true);

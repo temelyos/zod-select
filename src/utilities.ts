@@ -18,7 +18,15 @@ export function getInnerType(schema: ZodType, unwrapLazy = true): ZodType {
 	return schema;
 }
 
-/** Whether `select` gives a list operators alone, its `$` keys and no field: it reads the list's items whole. */
+/** The keys of a list's select that are its operators rather than fields of its items. */
+const LIST_OPERATORS: readonly string[] = ['$filter', '$slice', '$sort'];
+
+/** Whether `key` names one of a list's operators: `$filter`, `$slice` or `$sort`. */
+export function isListOperator(key: string): boolean {
+	return LIST_OPERATORS.includes(key);
+}
+
+/** Whether `select` gives a list operators alone, and no field: it reads the list's items whole. */
 export function isOperatorsOnly(select: unknown): boolean {
 	if ((typeof select !== 'object') || (select === null)) {
 		return false;
@@ -26,7 +34,7 @@ export function isOperatorsOnly(select: unknown): boolean {
 
 	const keys = Object.keys(select);
 
-	return (keys.length > 0) && keys.every(key => key.startsWith('$'));
+	return (keys.length > 0) && keys.every(key => isListOperator(key));
 }
 
 export function isZodArray(obj: unknown): obj is ZodArray<ZodType> {

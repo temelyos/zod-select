@@ -41,8 +41,8 @@ type FieldAt<T, TKey> = T extends unknown ? TKey extends keyof T ? T[TKey] : nev
 /** The declared keys of every object in `T`, each of a union's own. */
 type FieldKeys<T> = T extends unknown ? Extract<keyof { [K in keyof T as string extends K ? never : number extends K ? never : K]: unknown }, string> : never;
 
-/** The objects a field of type `T` holds, through arrays: what a nested select picks within. */
-type FieldObjects<T> = T extends readonly (infer E)[] ? FieldObjects<E> : T extends Date ? never : T extends object ? T : never;
+/** The objects a field of type `T` holds, or the items of a list it holds: what a nested select picks within. */
+type FieldObjects<T> = T extends readonly (infer E)[] ? ItemObjects<E> : T extends Date ? never : T extends object ? T : never;
 
 // Recursive type to map a TypeScript type to a Zod schema
 type InternalZodify<T, TDepth extends number = 0> =
@@ -68,7 +68,10 @@ type InternalZodify<T, TDepth extends number = 0> =
 										: never
 		>;
 
-type IsList<T> = [Extract<T, readonly unknown[]>] extends [never] ? false : true;
+/** Whether every value of `T` is a list: an array, not a tuple. */
+type IsList<T> = [Exclude<T, null | undefined>] extends [readonly unknown[]]
+	? number extends Exclude<T, null | undefined>['length'] ? true : false
+	: false;
 
 /** Whether a list's select gives its operators alone, and no field: it reads the items whole. */
 type IsOperatorsOnly<TShape> = [keyof TShape] extends [never] ? false
@@ -77,8 +80,10 @@ type IsOperatorsOnly<TShape> = [keyof TShape] extends [never] ? false
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
 type IsTuple<T, TTrue = true, TFalse = false> = T extends [infer TFirst, infer TSecond, ...infer TRest] ? TTrue : TFalse;
 
-/** The items of a list that are objects with fields to select: a date is a value. */
-type ItemObjects<TItem> = Exclude<Extract<TItem, object>, Date>;
+/** The items of a list that are plain objects, with fields to select: a date, a list or an instance with methods is a value. */
+type ItemObjects<TItem> = TItem extends Date | readonly unknown[] ? never
+	: TItem extends object ? [MethodKeys<TItem>] extends [never] ? TItem : never
+		: never;
 
 type LastOf<T> =
 	UnionToIntersection<T extends any ? () => T : never> extends () => (infer R) ? R : never;
@@ -115,6 +120,9 @@ export type ListSlice = number | readonly [number, number];
 
 /** The order of a list: by paths within each object, dotted ones included, or of the values themselves. */
 export type ListSort<TItem> = [ItemObjects<TItem>] extends [never] ? -1 | 1 : Readonly<Record<string, -1 | 1>>;
+
+/** The keys of `T` holding a method; an `any` field holds none. */
+type MethodKeys<T> = keyof { [K in keyof T as IsAny<T[K], never, T[K] extends (...args: never[]) => unknown ? K : never>]: 0 };
 
 type NextDepth<T extends number> =
 	T extends 0 ? 1
@@ -244,8 +252,9 @@ type RefineType<T, TIsSimple extends boolean> =
 					: Exclude<T, null | undefined> extends Date ? Refinement<ApplyOptionalNullable<T, ZodDate>, TIsSimple>
 						: Exclude<T, null | undefined> extends ReadonlyArray<infer U>
 							? [ItemObjects<U>] extends [never]
-								? ListOperators<U> | Refinement<Zodify<T>, TIsSimple>
-								: (ListOperators<U> & RefineObject<ItemObjects<U>, TIsSimple>) | Refinement<Zodify<T>, TIsSimple>
+								? (IsList<T> extends true ? ListOperators<U> : never) | Refinement<Zodify<T>, TIsSimple>
+								: Refinement<Zodify<T>, TIsSimple>
+									| (RefineObject<ItemObjects<U>, TIsSimple> & (IsList<T> extends true ? ListOperators<U> : unknown))
 							: Exclude<T, null | undefined> extends object
 								? IsJsonType<
 									Exclude<T, null | undefined>,

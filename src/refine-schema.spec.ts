@@ -702,4 +702,47 @@ describe('list operators in a select', () => {
 		const shape: ExactRefineSchema<typeof order, { lines: { $slice: 1, name: true } }> = { lines: { $slice: 1, name: true } };
 		assert.ok(shape);
 	});
+
+	it('types a list of class instances, and a list of lists, as a list of values', () => {
+		class Id {
+			constructor(readonly hex: string) {}
+
+			toHexString(): string {
+				return this.hex;
+			}
+		}
+
+		const schema = z.object({ ids: z.array(z.instanceof(Id)), nested: z.array(z.array(z.object({ name: z.string() }))) });
+
+		assert.ok(refineSchema(schema, { ids: { $sort: 1 }, nested: { $slice: 1, $sort: -1 } }));
+		// @ts-expect-error a list of instances is sorted as values
+		refineSchema(schema, { ids: { $sort: { hex: 1 } } });
+		// @ts-expect-error no field beside the operators of a list of lists
+		refineSchema(schema, { nested: { $slice: 1, name: true } });
+	});
+
+	it('refuses the operators on a tuple and on a field that is a list or an object', () => {
+		const line = z.object({ name: z.string() });
+		const schema = z.object({ either: z.union([z.array(line), line]), pair: z.tuple([z.string(), z.number()]) });
+
+		// @ts-expect-error a tuple
+		refineSchema(schema, { pair: { $slice: 1 } });
+		// @ts-expect-error a list or an object
+		refineSchema(schema, { either: { $slice: 1 } });
+	});
+
+	it('takes the operators on a recursive list', () => {
+		interface Node { children: Node[], name: string }
+		const node: z.ZodType<Node> = z.object({ children: z.lazy(() => z.array(node)), name: z.string() });
+
+		assert.ok(refineSchema(node, { children: { $slice: 1, children: { $sort: { name: 1 }, name: true }, name: true } }));
+		// @ts-expect-error a misspelt field in a recursive list
+		refineSchema(node, { children: { $slice: 1, nmae: true } });
+	});
+
+	it('reads a $-named field of an item as a field, not an operator', () => {
+		const schema = z.object({ items: z.array(z.object({ $type: z.string(), name: z.string() })) });
+
+		deepStrictEqual(refineSchema(schema, { items: { $type: true } }).parse({ items: [{ $type: 't', name: 'n' }] }), { items: [{ $type: 't' }] });
+	});
 });

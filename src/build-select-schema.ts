@@ -2,7 +2,7 @@ import { z, ZodBoolean, ZodIntersection, ZodLazy, ZodObject, ZodOptional, ZodRec
 import { $ZodRecordKey } from 'zod/v4/core';
 
 import { ZodSelect } from './select.js';
-import { getInnerType, isZodArray, isZodLazy, isZodObject, isZodObjectLoose, isZodRecord, unwrapWrapper } from './utilities.js';
+import { getInnerType, isListOperator, isZodArray, isZodLazy, isZodObject, isZodObjectLoose, isZodRecord, unwrapWrapper } from './utilities.js';
 
 export type BasicSelect =
 	ZodObject<
@@ -16,11 +16,14 @@ export type BasicSelect =
 
 type Clause = ZodOptional<ZodBoolean> | ZodOptional<ZodUnion<readonly [ZodBoolean, BasicSelect | ListSelect]>>;
 
-/** A list's select: its items' fields and its operators, or for items without fields, the operators alone. */
+/** A list's select: its items' fields and its operators, or for a list of lists, its items' fields or its operators. */
 type ListSelect = ZodObject | ZodUnion<readonly [ZodType, ZodObject]>;
 
 /** The select of a list, by the select of its items. */
 const listClauses = new WeakMap<Clause | ZodLazy<Clause>, Clause | ZodLazy<Clause>>();
+
+/** The selects of lists, whose operators a union keeps only where each of its variants is a list. */
+const listSelects = new WeakSet<ZodType>();
 
 const listSlice = z.union([z.int(), z.tuple([z.int().min(0), z.int().positive()])]).optional();
 
@@ -31,9 +34,16 @@ const objectListOperators = {
 	$sort: z.record(z.string(), z.literal([-1, 1])).optional()
 };
 
+/** The operators where no list is: refused. */
+const refusedListOperators = {
+	$filter: z.never().optional(),
+	$slice: z.never().optional(),
+	$sort: z.never().optional()
+};
+
 /** The operators of a list of values. */
 const valueListOperators = {
-	$filter: z.unknown(),
+	$filter: z.unknown().optional(),
 	$slice: listSlice,
 	$sort: z.literal([-1, 1]).optional()
 };
@@ -42,12 +52,20 @@ function buildSelect(
 	schema: ZodType,
 	cache = new Map<ZodType, Clause | ZodLazy<Clause>>()
 ): Clause | ZodLazy<Clause> {
-	if (isList(schema)) {
-		const item = buildSelect(getInnerType(schema, false), cache);
+	const element = listElement(schema);
+
+	if (element !== undefined) {
+		const item = buildSelect(getInnerType(element, false), cache);
+		const kind = (listElement(element) !== undefined) ? 'lists' : (getInnerType(element).def.type === 'unknown') ? 'values' : 'items';
+
+		if (kind === 'lists') {
+			return isZodLazy(item) ? z.lazy(() => listClause(item.def.getter(), kind)) : listClause(item, kind);
+		}
+
 		let list = listClauses.get(item);
 
 		if (list === undefined) {
-			list = isZodLazy(item) ? z.lazy(() => listClause(item.def.getter())) : listClause(item);
+			list = isZodLazy(item) ? z.lazy(() => listClause(item.def.getter(), kind)) : listClause(item, kind);
 			listClauses.set(item, list);
 		}
 
@@ -156,32 +174,49 @@ export function buildSelectSchema<T extends ZodType<object> | ZodUnion>(schema: 
 	return (result.def.innerType as ZodUnion).def.options[1] as ZodType<ZodSelect<T, true>, ZodSelect<T, true>>;
 }
 
-/** Whether `schema`, through what wraps it, a lazy aside, is an array. */
-function isList(schema: ZodType): boolean {
-	const unwrapped = unwrapWrapper(schema);
-
-	return unwrapped ? isList(unwrapped) : isZodArray(schema);
-}
-
-/** The select of a list whose items `item` selects: the items' fields with the list's operators beside them. */
-function listClause(item: Clause): Clause {
+/**
+ * The select of a list whose items `item` selects: the items' fields with the list's operators beside them, the keys of
+ * records or unknown values with theirs. A list of lists takes its items' fields or its operators, not both.
+ */
+function listClause(item: Clause, kind: 'items' | 'lists' | 'values'): Clause {
 	const itemSelect = (item.def.innerType.def.type === 'union') ? item.def.innerType.def.options[1] : undefined;
 	let select: ListSelect;
 
 	if (itemSelect === undefined) {
 		select = z.strictObject(valueListOperators);
-	} else if (isZodObject(itemSelect)) {
+	} else if ((kind !== 'lists') && isZodObject(itemSelect)) {
 		select = itemSelect.extend(objectListOperators);
+	} else if ((kind !== 'lists') && isZodRecord(itemSelect)) {
+		const { keyType, valueType } = itemSelect.def;
+
+		select = z
+			.strictObject((kind === 'values') ? valueListOperators : objectListOperators)
+			.catchall(valueType)
+			.refine(value => Object.keys(value).every(key => isListOperator(key) || z.safeParse(keyType, key).success));
 	} else {
-		select = z.union([itemSelect, z.strictObject(objectListOperators)]);
+		select = z.union([itemSelect, z.strictObject(valueListOperators)]);
 	}
 
+	listSelects.add(select);
+
 	return z.union([z.boolean(), select]).optional();
+}
+
+/** The items' schema of a list, through what wraps it, a lazy aside; nothing for any other schema. */
+function listElement(schema: ZodType): undefined | ZodType {
+	const unwrapped = unwrapWrapper(schema);
+
+	if (unwrapped) {
+		return listElement(unwrapped);
+	}
+
+	return isZodArray(schema) ? schema.def.element : undefined;
 }
 
 /** A select for a value of any of the clauses' types: their object selects' keys, a key two of them share merged in turn. */
 function mergeClauses(clauses: Clause[]): Clause {
 	const keySelects: Record<string, (Clause | ZodLazy<Clause>)[]> = {};
+	const isList = clauses.every(clause => (clause.def.innerType.def.type === 'union') && listSelects.has(clause.def.innerType.def.options[1]));
 	let isStrict = false;
 
 	for (const clause of clauses) {
@@ -189,7 +224,9 @@ function mergeClauses(clauses: Clause[]): Clause {
 			const obj = getInnerType(clause.def.innerType.def.options[1]) as ZodObject;
 
 			for (const key in obj.shape) {
-				(keySelects[key] ??= []).push(obj.shape[key]);
+				if (isList || !listSelects.has(obj) || !isListOperator(key)) {
+					(keySelects[key] ??= []).push(obj.shape[key]);
+				}
 			}
 
 			if (!isZodObjectLoose(obj)) {
@@ -210,6 +247,12 @@ function mergeClauses(clauses: Clause[]): Clause {
 
 	if (isStrict) {
 		result = result.strict();
+	}
+
+	if (isList) {
+		listSelects.add(result);
+	} else if (!isStrict) {
+		result = result.extend(refusedListOperators);
 	}
 
 	return z.union([z.boolean(), result]).optional();
