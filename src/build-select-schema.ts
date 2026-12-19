@@ -46,7 +46,10 @@ const pathSort = z
 	.record(z.string().regex(/^[^$.][^.]*(?:\.[^$.][^.]*)*$/), listOrder)
 	.refine(sort => Object.keys(sort).length > 0);
 
-/** The operators of a list of custom values or of objects with a function field, which the types can't tell apart: either order. */
+/**
+ * The operators of a list of custom values or of objects with a function field, which the types can't tell apart:
+ * either order.
+ */
 const customListOperators = {
 	$filter: z.unknown().optional(),
 	$slice: listSlice,
@@ -113,7 +116,6 @@ function buildSelect(
 
 	if (isZodObject(schema)) {
 		const shape: Record<string, Clause | ZodLazy<Clause>> = {};
-		let select: BasicSelect;
 
 		// Stands in for this object while its fields are built, so a field that comes back to it, as a getter can,
 		// resolves. It is only read once parsing starts, after `result` below is set.
@@ -123,11 +125,7 @@ function buildSelect(
 			shape[key] = buildSelect(schema.shape[key], cache);
 		}
 
-		select = z.object(shape);
-
-		if (!isZodObjectLoose(schema)) {
-			select = select.strict();
-		}
+		const select = isZodObjectLoose(schema) ? z.object(refusedListOperators).extend(shape) : z.strictObject(shape);
 
 		const result: Clause = z.union([z.boolean(), select]).optional();
 
@@ -143,7 +141,7 @@ function buildSelect(
 		// A record select means: either a boolean, or a record of the same key type with select-values
 		const result = z.union([
 			z.boolean(),
-			z.record(schema.def.keyType, select)
+			z.record(schema.def.keyType, select).refine(value => !Object.keys(value).some(isListOperator))
 		]).optional();
 
 		cache.set(schema, result);

@@ -552,6 +552,20 @@ describe('.buildSelectSchema() with list operators', () => {
 		assert.ok(fields.safeParse({ either: { name: true } }).success);
 	});
 
+	it('should refuse the operators on a loose object and on a record, whose keys they are not', () => {
+		const fields = buildSelectSchema(z.object({
+			loose: z.looseObject({ a: z.number() }),
+			rec: z.record(z.string(), z.object({ a: z.number() })),
+			recN: z.record(z.string(), z.number())
+		}));
+
+		assert.ok(!fields.safeParse({ loose: { $slice: 1 } }).success);
+		assert.ok(!fields.safeParse({ loose: { $filter: {}, a: true } }).success);
+		assert.ok(!fields.safeParse({ rec: { $filter: { a: true } } }).success);
+		assert.ok(!fields.safeParse({ recN: { $slice: true } }).success);
+		assert.ok(fields.safeParse({ loose: { a: true }, rec: { k: { a: true } }, recN: { k: true } }).success);
+	});
+
 	it('should accept the operators on a list every variant of a union has', () => {
 		const party = buildSelectSchema(z.union([
 			z.object({ kind: z.literal('a'), lines: z.array(line) }),
