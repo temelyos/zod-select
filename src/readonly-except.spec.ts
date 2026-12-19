@@ -73,7 +73,7 @@ describe('selectsOverlap()', () => {
 		assert.equal(selectsOverlap({ constructor: { name: true } }, { constructor: true }), true);
 	});
 
-	it('should take a list\'s operators alone as selecting its items whole, and beside fields as selecting nothing', () => {
+	it('should read a list\'s operators alone, or beside fields selected false or not at all, as its items whole, and beside fields as adding nothing', () => {
 		assert.equal(selectsOverlap({ lines: { $slice: 5 } }, { lines: true }), true);
 		assert.equal(selectsOverlap({ lines: { $filter: { amount: 5 } } }, { lines: { item: true } }), true);
 		assert.equal(selectsOverlap({ lines: { $filter: { amount: 5 }, item: true } }, { lines: { $filter: { amount: 5 }, note: true } }), false);

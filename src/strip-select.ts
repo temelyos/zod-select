@@ -274,13 +274,13 @@ export function stripSelect<T extends ZodType<object> | ZodUnion, TSelect extend
 ): InferMergedType<T, TSelect> {
 	const addedSelect = plainSelects(added, schema).reduce(mergeSelectValue, {});
 	const kept = plainSelects(select, schema);
-	const isOperated = [select].flat().some(part => holdsListOperator(part));
+	const selectParts = [select].flat();
+	const isOperated = selectParts.some(part => holdsListOperator(part));
+	const isAddedOperated = [added].flat().some(part => holdsListOperator(part));
 
-	for (const part of [select].flat()) {
+	for (const part of selectParts) {
 		assertListOperatorsOnLists(value, part);
 	}
-
-	const isAddedOperated = [added].flat().some(part => holdsListOperator(part));
 
 	if (isAddedOperated || (isOperated && readsOperatedListOtherwise(addedSelect, kept))) {
 		throw new Error('A select added to another can\'t give a list\'s operators, nor read a list the select gives them '
